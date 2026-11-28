@@ -26,6 +26,7 @@ from api.deps import (
 from api.errors import ApiError
 from api.idempotency import request_hash, run_idempotent
 from api.payability import demo_tenant, payable_until, was_granted, window_end
+from core.demo_controls import control_for
 from core.domain.audit import AuditRecord, DecisionInputs, seal
 from core.domain.consent import ConsentRequest, ConsentRequestId, ConsentStatus
 from core.domain.decisions import (
@@ -40,6 +41,7 @@ from core.domain.decisions import (
     decision_time,
     month_window,
 )
+from core.domain.demo_controls import ends
 from core.domain.intents import IntentId
 from core.domain.mandates import Mandate, MandateId
 from core.domain.money import Money
@@ -122,32 +124,45 @@ def _consent_out(consent: ConsentRequest, now: datetime, inactive: bool) -> Cons
 
 
 def resolve_intent(
-    tx: TenantTransaction, body: AgentPaymentRequest, mandate_id: MandateId, now: datetime
-) -> tuple[IntentResolution, IntentSignal | None]:
+    tx: TenantTransaction,
+    body: AgentPaymentRequest,
+    mandate_id: MandateId,
+    now: datetime,
+    demo_tenant: TenantId | None = None,
+) -> tuple[IntentResolution, IntentSignal | None, str | None]:
     """Whether the cited Intent check may be used by this Decision: same Tenant (the
-    transaction is scoped), Mandate, Agent, merchant and Declared MCC, and not expired."""
+    transaction is scoped), Mandate, Agent, merchant and Declared MCC, and not expired.
+    The third value is the Demo control that ended its usable age early, if that is why
+    it is expired (ADR-0032)."""
     if body.intent_id is None:
-        return "none_cited", None
+        return "none_cited", None, None
     check = tx.get_intent_check(IntentId(body.intent_id))
     if check is None:
-        return "not_found", None
+        return "not_found", None, None
     if check.mandate_id != mandate_id:
-        return "wrong_mandate", None
+        return "wrong_mandate", None, None
     if check.agent_id != body.agent_id:
-        return "wrong_agent", None
+        return "wrong_agent", None, None
     cart_merchant = check.content.merchant
     if (cart_merchant.id, cart_merchant.mcc) != (body.merchant.id, body.merchant.mcc):
-        return "merchant_mismatch", None
+        return "merchant_mismatch", None, None
     if now >= check.expires_at:
-        return "expired", None
-    return "used", IntentSignal(
-        intent_id=check.intent_id,
-        verdict=check.verdict,
-        failure_cause=check.failure_cause,
-        quoted_total=check.content.quoted_total,
-        model=check.model,
-        prompt_version=check.prompt_version,
-        content_hash=check.content_hash,
+        return "expired", None, None
+    control = control_for(tx, demo_tenant, "expire_intent", check.intent_id)
+    if now >= ends(check.expires_at, control):
+        return "expired", None, None if control is None else control.control_id
+    return (
+        "used",
+        IntentSignal(
+            intent_id=check.intent_id,
+            verdict=check.verdict,
+            failure_cause=check.failure_cause,
+            quoted_total=check.content.quoted_total,
+            model=check.model,
+            prompt_version=check.prompt_version,
+            content_hash=check.content_hash,
+        ),
+        None,
     )
 
 
@@ -159,6 +174,7 @@ def compute_signals(
     now: datetime,
     tenant: TenantId,
     telemetry: Telemetry,
+    demo_tenant: TenantId | None = None,
 ) -> Signals:
     """Work out the Signals the pack uses, inside the Mandate lock, so parallel requests
     on one Mandate see consistent values. They are recorded and never recomputed."""
@@ -175,8 +191,9 @@ def compute_signals(
             span.set_attribute("velocity_count", velocity_count)
         resolution: IntentResolution | None = None
         intent = None
+        ended_by = None
         if pack.intent is not None:
-            resolution, intent = resolve_intent(tx, body, mandate_id, now)
+            resolution, intent, ended_by = resolve_intent(tx, body, mandate_id, now, demo_tenant)
             span.set_attribute("intent_resolution", resolution)
             if intent is not None:
                 span.set_attribute("intent_verdict", intent.verdict)
@@ -186,6 +203,7 @@ def compute_signals(
             cited_intent_id=None if body.intent_id is None else IntentId(body.intent_id),
             intent_resolution=resolution,
             intent=intent,
+            intent_ended_by=ended_by,
         )
 
 
@@ -202,6 +220,7 @@ def create_decision(
     clock: ClockDep,
     pack: PackDep,
     telemetry: TelemetryDep,
+    settings: SettingsDep,
     key: IdemKey,
 ) -> Response:
     def write(read_at: datetime) -> tuple[int, DecisionOut]:
@@ -216,7 +235,9 @@ def create_decision(
             currency=mandate.currency,
         )
         agent = tx.get_agent(body.agent_id)
-        signals = compute_signals(tx, body, mandate, pack.pack, now, tenant, telemetry)
+        signals = compute_signals(
+            tx, body, mandate, pack.pack, now, tenant, telemetry, demo_tenant(settings)
+        )
         output = decide(body, mandate, agent, spent, signals, pack.pack, now)
         seq, prev_hash = tx.lock_chain_head()
 
