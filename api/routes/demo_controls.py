@@ -16,6 +16,9 @@ or the control's time if that came first".
   (`PAYMENT_WINDOW_CLOSED`).
 - `POST /v1/demo/payments/{id}/expire-notice`: the worker's debit step debits the Payment
   on its next run, or fails it if the Mandate no longer allows it.
+- `POST /v1/demo/intents/{id}/expire`: the Intent check's usable age ends now, so a
+  Decision citing it after that steps up as `INTENT_MISSING` (#294). A check already past
+  its usable age answers 409 `INTENT_EXPIRED`.
 - `POST /v1/demo/payments/{id}/expire-refund-window`: the captured Payment's Refund window
   ends now, so a later refund is refused with `REFUND_WINDOW_CLOSED` (#285). A Payment
   that isn't captured answers 409 `PAYMENT_NOT_REFUNDABLE`.
@@ -52,8 +55,9 @@ from core.demo_controls import expire_consent_now, expire_dispute_now, record_co
 from core.demo_switches import outage_ends_at
 from core.domain.consent import ConsentRequestId
 from core.domain.decisions import DecisionId, decision_time
-from core.domain.demo_controls import RAIL_TARGET, DemoControl, DemoControlKind
+from core.domain.demo_controls import RAIL_TARGET, DemoControl, DemoControlKind, ends
 from core.domain.disputes import CLOSED, DisputeId
+from core.domain.intents import IntentId
 from core.domain.mandates import MandateId
 from core.domain.payments import PaymentId
 from core.ports import TenantId
@@ -172,6 +176,35 @@ def expire_notice(
                 409, "NOTICE_NOT_RUNNING", "This Payment isn't waiting out a notice period."
             )
         control = record_control(tx, "expire_notice", payment.payment_id, payment.decision_id, now)
+        return 200, _out(control)
+
+    with store.transaction(tenant) as tx:
+        return run_idempotent(tx, key, request_hash(request, None), clock, write)
+
+
+@router.post("/intents/{intent_id}/expire", response_model=DemoControlOut)
+def expire_intent(
+    request: Request,
+    intent_id: str,
+    tenant: ManageTenant,
+    store: StoreDep,
+    clock: ClockDep,
+    settings: SettingsDep,
+    key: IdemKey,
+) -> Response:
+    _demo_only(tenant, settings, f"Intent check {intent_id}")
+
+    def write(read_at: datetime) -> tuple[int, DemoControlOut]:
+        now = decision_time(read_at)
+        check = tx.get_intent_check(IntentId(intent_id))
+        if check is None:
+            raise ApiError(404, "NOT_FOUND", f"No Intent check {intent_id}.")
+        earlier = tx.get_demo_control("expire_intent", check.intent_id)
+        if now >= ends(check.expires_at, earlier):
+            raise ApiError(
+                409, "INTENT_EXPIRED", "This Intent check is already past its usable age."
+            )
+        control = record_control(tx, "expire_intent", check.intent_id, None, now)
         return 200, _out(control)
 
     with store.transaction(tenant) as tx:

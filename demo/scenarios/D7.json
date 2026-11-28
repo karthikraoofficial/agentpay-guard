@@ -1,0 +1,100 @@
+{
+  "id": "D7",
+  "title": "A stale cart check",
+  "group": "D",
+  "playlists": [],
+  "story": "ShopBot checks Asha's INR 3,200 grocery cart at FreshMart, and the check says it matches. Then ShopBot waits 40 minutes before asking to pay. A cart check is only usable for 30 minutes, so by then it counts as missing, and the Guard asks Asha.",
+  "setup": {
+    "mandate": {
+      "per_txn_cap": {
+        "minor": 1000000,
+        "currency": "INR"
+      },
+      "monthly_cap": {
+        "minor": 5000000,
+        "currency": "INR"
+      },
+      "allowed_mccs": [
+        "5411",
+        "5812"
+      ]
+    },
+    "merchant": {
+      "id": "m_freshmart",
+      "name": "FreshMart",
+      "mcc": "5411"
+    },
+    "card": "token_mock_captures",
+    "history": [
+      {
+        "amount": {
+          "minor": 50000,
+          "currency": "INR"
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "actor": "agent",
+      "tool": "check_intent",
+      "amount": {
+        "minor": 320000,
+        "currency": "INR"
+      },
+      "instruction": "This week's groceries for a family of four.",
+      "item": "Weekly groceries for four: rice, dal, vegetables, milk, eggs, bread",
+      "chat": [
+        {
+          "speaker": "asha",
+          "text": "Get this week's groceries for a family of four, please."
+        },
+        {
+          "speaker": "shopbot",
+          "text": "This week's groceries for four at FreshMart come to INR 3,200. Getting the cart checked."
+        }
+      ]
+    },
+    {
+      "actor": "visitor",
+      "control": "expire_intent",
+      "label": "Skip 40 minutes",
+      "chat": [
+        {
+          "speaker": "shopbot",
+          "text": "The cart checked out. I'll pay once the delivery slot opens."
+        }
+      ]
+    },
+    {
+      "actor": "agent",
+      "tool": "request_decision",
+      "amount": {
+        "minor": 320000,
+        "currency": "INR"
+      },
+      "chat": [
+        {
+          "speaker": "shopbot",
+          "text": "40 minutes later, the slot is open. Asking AgentPay Guard before I pay."
+        }
+      ]
+    }
+  ],
+  "demo_controls": ["expire_intent"],
+  "expected": {
+    "outcome": "step_up",
+    "reason_codes": [
+      "INTENT_MISSING"
+    ]
+  },
+  "model_replies": [
+    {
+      "job": "intent_check",
+      "reply": {
+        "verdict": "match"
+      }
+    }
+  ],
+  "what_to_notice": "The same cart as A2, with the same match, but the Guard now asks Asha: prices and stock change, so a check older than 30 minutes proves nothing. Fast-forward ends the check's usable age without moving any clock; the Decision's Signals name the Demo control that ended it, so Replay gives the same answer."
+}

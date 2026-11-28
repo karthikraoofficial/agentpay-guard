@@ -254,10 +254,10 @@ From ₹2,000 upwards, ShopBot must show the Guard what Asha asked for and what 
 **Guard's answer:** Step up, reason `PRICE_DRIFT`. Up to 2% extra is tolerated; paying *less* is always fine.
 **Why it matters:** It stops "drip pricing", where fees appear between the basket and the payment.
 
-### D7. A stale cart check 🟡
+### D7. A stale cart check ✅
 **Story:** ShopBot did a cart check, then waited 40 minutes before trying to pay.
 **Guard's answer:** The check is only usable for 30 minutes, so it counts as missing. Step up.
-**Why it matters:** Prices and stock change, so an old check proves nothing. *Demo control:* fast-forward 30 minutes.
+**Why it matters:** Prices and stock change, so an old check proves nothing. *Demo control:* fast-forward 40 minutes, which ends the check's usable age now; the Decision records which control ended it.
 
 ---
 
@@ -463,20 +463,19 @@ Each type of complaint maps to the official card-network reason codes (Visa and 
 | A. Everyday yes | 2 | 2 | 0 | 0 |
 | B. Hard limits | 10 | 10 | 0 | 0 |
 | C. Warning signs | 6 | 6 | 0 | 0 |
-| D. Cart check | 7 | 6 | 0 | 1 |
+| D. Cart check | 7 | 7 | 0 | 0 |
 | E. Asking Asha | 6 | 6 | 0 | 0 |
 | F. Paying | 9 | 9 | 0 | 0 |
 | G. Disputes | 12 | 12 | 0 | 0 |
 | H. Refunds and proof | 8 | 8 | 0 | 0 |
-| **Total** | **60** | **59** | **0** | **1** |
+| **Total** | **60** | **60** | **0** | **0** |
 
-*Every ✅ journey is a Scenario. The original 4 command-line journeys became A1, E1, G1 and H1 (the numbered `--journey` was retired in #288); the catalogue added E2, E4, E5 and E6 (#276), B10, E3, F4, F5 and F7 (#280), H4 and H5 (#275), D5, F8, F9 and H6 (#281), B1 to B9 (#277), A2, D1 to D4 and D6 (#279), G1, G8, G9, G10, G12 and H7 (#283), G2 to G7 and G11 (#284), C2 to C6 (#278), F1, F2, F3 and F6 (#282), H2 and H3 (#285), with H1 moved from journey 4 to a Scenario, and H8 (#286).*
+*Every ✅ journey is a Scenario. The original 4 command-line journeys became A1, E1, G1 and H1 (the numbered `--journey` was retired in #288); the catalogue added E2, E4, E5 and E6 (#276), B10, E3, F4, F5 and F7 (#280), H4 and H5 (#275), D5, F8, F9 and H6 (#281), B1 to B9 (#277), A2, D1 to D4 and D6 (#279), G1, G8, G9, G10, G12 and H7 (#283), G2 to G7 and G11 (#284), C2 to C6 (#278), F1, F2, F3 and F6 (#282), H2 and H3 (#285), with H1 moved from journey 4 to a Scenario, H8 (#286), and D7 (#294).*
 
 **What this means for the build:**
-- **1 journey still needs a Scenario on a demo-only control:**
-  1. **Fast-forward** (built for Consent requests, Payment windows, notice periods, Dispute deadlines and Refund windows, ADR-0032): still to come for a stale cart check (D7).
+- **Every journey now has a Scenario.** The demo-only controls (ADR-0032) fast-forward Consent requests, Payment windows, Intent checks' usable age, notice periods, Dispute deadlines, Refund windows and Mock settle's delay, and the switches force failures.
 
-  It works only for the demo account on pretend money. The pretend bank already has "declines", "refused" and "times out" cards, so several bank failures need no new switch at all.
+  They work only for the demo account on pretend money. The pretend bank already has "declines", "refused" and "times out" cards, so several bank failures need no new switch at all.
 
 ---
 

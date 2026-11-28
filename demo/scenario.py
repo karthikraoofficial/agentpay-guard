@@ -240,6 +240,7 @@ REVIEWER_ACTIONS = frozenset({"sign_off", "regenerate"})
 FastForward = Literal[
     "expire_consent",
     "expire_payment_window",
+    "expire_intent",
     "expire_notice",
     "expire_dispute",
     "expire_refund_window",

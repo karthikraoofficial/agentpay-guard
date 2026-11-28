@@ -55,3 +55,7 @@ class Signals(BaseModel):
     cited_intent_id: IntentId | None = None
     intent_resolution: IntentResolution | None = None
     intent: IntentSignal | None = None
+    # The Demo control (its control id) that ended the cited Intent check's usable age
+    # before its own expiry, when that is why it resolved `expired` (#294, ADR-0032).
+    # Only ever set for the Demo Tenant; None when the check expired by itself.
+    intent_ended_by: str | None = None

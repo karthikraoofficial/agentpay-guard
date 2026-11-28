@@ -7,6 +7,9 @@ the one configured Demo Tenant on the mock rail.
 - `expire_consent`: the Consent request's TTL ends now. The control runs the real expire
   transition, so the request resolves `expired` with `resolved_via = demo_control`.
 - `expire_payment_window`: the Decision's Payment window ends now.
+- `expire_intent`: the Intent check's usable age ends now (#294), so a Decision citing it
+  after that resolves it `expired` and names the control in its Signals
+  (`intent_ended_by`), which its Audit record keeps for Replay. It concerns no Decision.
 - `expire_notice`: the Payment's Pre-debit notice period ends now; the worker's debit step
   then debits it, or fails it if the Mandate no longer allows it.
 - `expire_dispute`: the Dispute's response deadline passes now. The control runs the
@@ -36,6 +39,7 @@ from core.domain.parties import TenantId
 DemoControlKind = Literal[
     "expire_consent",
     "expire_payment_window",
+    "expire_intent",
     "expire_notice",
     "expire_dispute",
     "expire_refund_window",
@@ -57,11 +61,11 @@ class DemoControl(BaseModel):
     control_id: str
     tenant_id: TenantId
     kind: DemoControlKind
-    # What it acts on: a Consent request, Decision, Payment, Dispute or Mandate id, or
-    # RAIL_TARGET.
+    # What it acts on: a Consent request, Decision, Intent check, Payment, Dispute or
+    # Mandate id, or RAIL_TARGET.
     target_id: str
     # The Decision it concerns, so its Audit record sits in that Decision's trail. A
-    # switch has none.
+    # switch, and an Intent check's control (made before any Decision), have none.
     decision_id: DecisionId | None
     at: AwareDatetime
     audit_record_id: AuditRecordId

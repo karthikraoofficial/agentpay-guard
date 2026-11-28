@@ -185,3 +185,76 @@ def test_the_signals_span_carries_the_resolution_and_verdict(flow: Flow) -> None
     (span,) = [s for s in flow.api.telemetry.spans if s.name == "signals.compute"]
     assert span.attributes["intent_resolution"] == "used"
     assert span.attributes["intent_verdict"] == "match"
+
+
+# --- The usable-age Demo control (#294, ADR-0032) ---------------------------------------
+
+
+def _demo_tenant(flow: Flow) -> None:
+    """Make the flow's Tenant the Demo Tenant, as the hosted demo configures it."""
+    tenant_id = flow.api.tenant_of(flow.tenant)
+    flow.api.use_settings(make_settings(demo_controls_tenant_id=tenant_id))
+
+
+def _expire(flow: Flow, intent_id: str):  # type: ignore[no-untyped-def]
+    return flow.api.post(f"/v1/demo/intents/{intent_id}/expire", flow.tenant)
+
+
+def test_the_demo_control_ends_an_intent_checks_usable_age_now(flow: Flow) -> None:
+    _demo_tenant(flow)
+    intent_id = flow.intent()
+    expires_at = flow.read(intent_id).json()["expires_at"]
+
+    ended = _expire(flow, intent_id)
+    decided = flow.pay(intent_id=intent_id)
+
+    assert ended.status_code == 200, ended.text
+    control = ended.json()
+    assert (control["control"], control["target_id"]) == ("expire_intent", intent_id)
+    assert outcome(decided) == ("step_up", ["INTENT_MISSING"])
+    signals = flow.audit(decided["audit_record_id"]).record.inputs.signals
+    assert (signals.intent_resolution, signals.intent) == ("expired", None)
+    assert signals.intent_ended_by == control["control_id"]
+    # Nothing is edited and no clock moves: the check keeps its own expiry.
+    assert flow.read(intent_id).json()["expires_at"] == expires_at
+    flow.api.assert_evidence_holds()  # the control's Audit record chains; Replay holds
+
+
+def test_a_check_that_expired_by_itself_names_no_control(flow: Flow) -> None:
+    _demo_tenant(flow)
+    intent_id = flow.intent()
+    flow.api.clock.advance(timedelta(minutes=30))
+
+    signals = flow.audit(flow.pay(intent_id=intent_id)["audit_record_id"]).record.inputs.signals
+
+    assert (signals.intent_resolution, signals.intent_ended_by) == ("expired", None)
+
+
+def test_a_check_past_its_usable_age_cant_be_expired(flow: Flow) -> None:
+    _demo_tenant(flow)
+    by_itself, by_control = flow.intent(), flow.intent()
+    _expire(flow, by_control)
+    flow.api.clock.advance(timedelta(minutes=30))
+
+    for intent_id in (by_itself, by_control):
+        refused = _expire(flow, intent_id)
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["code"] == "INTENT_EXPIRED"
+
+
+def test_another_tenants_check_cant_be_expired(flow: Flow) -> None:
+    other = flow.api.new_tenant("Other")
+    flow.api.use_settings(make_settings(demo_controls_tenant_id=flow.api.tenant_of(other)))
+    intent_id = flow.intent()
+
+    assert flow.api.post(f"/v1/demo/intents/{intent_id}/expire", other).status_code == 404
+    assert _expire(flow, intent_id).status_code == 404  # its own Tenant isn't the Demo one
+
+
+def test_once_the_tenant_isnt_the_demo_one_the_control_is_ignored(flow: Flow) -> None:
+    _demo_tenant(flow)
+    intent_id = flow.intent()
+    _expire(flow, intent_id)
+    flow.api.use_settings(make_settings())
+
+    assert outcome(flow.pay(intent_id=intent_id)) == ("allow", [])

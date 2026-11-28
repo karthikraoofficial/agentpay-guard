@@ -86,6 +86,7 @@ _SWITCHES = {"ai_off", "rail_declining", "lose_payment", "rail_down", "tamper_co
 _CONTROL_ROUTES = {
     "expire_consent": "POST /v1/demo/consent-requests/{consent_request_id}/expire",
     "expire_payment_window": "POST /v1/demo/decisions/{decision_id}/expire-payment-window",
+    "expire_intent": "POST /v1/demo/intents/{intent_id}/expire",
     "expire_notice": "POST /v1/demo/payments/{payment_id}/expire-notice",
     "expire_dispute": "POST /v1/demo/disputes/{dispute_id}/expire",
     "expire_refund_window": "POST /v1/demo/payments/{payment_id}/expire-refund-window",
@@ -428,6 +429,7 @@ class Run:
             "agent_id": self.agent_id,
             "decision_id": (self.decision or {}).get("decision_id"),
             "audit_record_id": (self.decision or {}).get("audit_record_id"),
+            "intent_id": self.intent_id,
             "payment_id": (self.payment or {}).get("payment_id"),
             "refund_id": (self.refund or {}).get("refund_id"),
             "consent_request_id": self._consent_request_id(),
