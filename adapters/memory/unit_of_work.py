@@ -578,7 +578,7 @@ class InMemoryUnitOfWork:
             for tenant_id, data in list(self._tenants.items())
             for p in data.payments.values()
             if p.status == "scheduled"
-            and p.created_at < created_before
+            and p.rail_asked_at < created_before
             and (p.debit_after is None or p.debit_after <= now)
             and not p.awaits_payer
             and rail in (None, p.rail)

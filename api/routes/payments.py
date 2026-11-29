@@ -339,8 +339,10 @@ def _unanswered(
         mandate = tx.get_mandate(shown.mandate_id)
     if payment is None or mandate is None or mandate.rail_token is None:
         raise RuntimeError(f"Payment {shown.payment_id} lost its Mandate or Rail token")
-    if payment.status != "scheduled" or payment.rail_answered or payment.awaits_payer:
-        return None  # answered since the response was kept, or waiting for the Payer
+    if payment.status != "scheduled" or payment.rail_answered:
+        return None  # answered since the response was kept
+    if payment.instrument_kind == "upi_once":
+        return None  # only the Payer's upi-collect reaches the rail, never this (ADR-0034)
     retry_until = payment.created_at + timedelta(seconds=settings.reconcile_after_seconds / 2)
     if not payment.created_at + rail.lookup_lag <= clock.now() < retry_until:
         return None

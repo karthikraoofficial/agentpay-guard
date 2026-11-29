@@ -1002,7 +1002,11 @@ class PostgresStore:
             select(p.tenant_id, p.payment_id)
             .where(
                 p.status == "scheduled",
-                p.created_at < created_before,
+                # One-time UPI reaches the rail at the Payer's collect, not when it is made.
+                or_(
+                    and_(p.instrument_kind != "upi_once", p.created_at < created_before),
+                    and_(p.instrument_kind == "upi_once", p.updated_at < created_before),
+                ),
                 or_(p.debit_after.is_(None), p.debit_after <= now),
                 # Not a one-time UPI Payment still waiting for the Payer.
                 or_(p.instrument_kind != "upi_once", p.upi_address.is_not(None)),
