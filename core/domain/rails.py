@@ -1,9 +1,16 @@
 """Rails and Rail tokens: which rail a Mandate's instrument is on (see GLOSSARY.md)."""
 
 import re
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    SerializerFunctionWrapHandler,
+    StringConstraints,
+    model_serializer,
+    model_validator,
+)
 
 RailName = Literal["razorpay", "mock"]
 
@@ -12,6 +19,16 @@ RailName = Literal["razorpay", "mock"]
 RAIL_CURRENCIES: dict[RailName, frozenset[str] | None] = {
     "razorpay": frozenset({"INR"}),
     "mock": None,
+}
+
+# How the Payer pays (see GLOSSARY.md): a card the Agent's Payments debit unattended, or
+# one-time UPI, on which the Payer approves each Payment at the rail (ADR-0034).
+InstrumentKind = Literal["card", "upi_once"]
+
+# The Instrument kinds each rail takes. One-time UPI on Razorpay comes with #303.
+RAIL_INSTRUMENTS: dict[RailName, frozenset[InstrumentKind]] = {
+    "razorpay": frozenset({"card"}),
+    "mock": frozenset({"card", "upi_once"}),
 }
 
 # The failure code of a charge whose Pre-debit notice the rail marked failed: the rail
@@ -27,7 +44,7 @@ _PAN_LIKE = re.compile(r"\d(?:[ -]?\d){12,18}")
 
 class RailToken(BaseModel):
     """The rail's reference to the Payer's instrument: refs and a masked display value only,
-    never a card number or UPI PIN (non-negotiable 7)."""
+    never a card number, UPI address or UPI PIN (non-negotiable 7)."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -35,6 +52,7 @@ class RailToken(BaseModel):
     customer_ref: _Ref
     token_ref: _Ref
     display: _Display
+    instrument_kind: InstrumentKind = "card"
 
     def charges_in(self, currency: str) -> bool:
         allowed = RAIL_CURRENCIES[self.rail]
@@ -45,4 +63,17 @@ class RailToken(BaseModel):
         for value in (self.customer_ref, self.token_ref, self.display):
             if _PAN_LIKE.search(value):
                 raise ValueError("a Rail token must not contain a card number")
+        if "@" in self.display:
+            raise ValueError("a Rail token must not show a UPI address")
+        if self.instrument_kind not in RAIL_INSTRUMENTS[self.rail]:
+            raise ValueError(f"the {self.rail} rail takes no {self.instrument_kind} token")
         return self
+
+    @model_serializer(mode="wrap")
+    def _omit_card_kind(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Leave `instrument_kind` out for a card, so a Mandate snapshot in an Audit record
+        keeps the exact bytes it had before Instrument kinds existed."""
+        data: dict[str, Any] = handler(self)
+        if data.get("instrument_kind") == "card":
+            del data["instrument_kind"]
+        return data

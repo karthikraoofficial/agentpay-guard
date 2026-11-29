@@ -1,0 +1,70 @@
+{
+  "id": "F10",
+  "title": "Asha pays by UPI and approves on her phone",
+  "group": "F",
+  "playlists": [],
+  "story": "Asha pays by one-time UPI instead of a card. ShopBot is allowed to buy her INR 1,250 grocery order, but on UPI nobody can take money without her: the Payment waits until she approves it on her phone. She types her UPI address, approves, and the payment is taken. Then part of the order comes back and the wallet app refunds INR 500, through the same Refund API a card uses.",
+  "setup": {
+    "mandate": {
+      "per_txn_cap": {"minor": 200000, "currency": "INR"},
+      "monthly_cap": {"minor": 1000000, "currency": "INR"},
+      "allowed_mccs": ["5411", "5812"]
+    },
+    "merchant": {"id": "m_freshmart", "name": "FreshMart", "mcc": "5411"},
+    "card": "token_mock_upi"
+  },
+  "steps": [
+    {
+      "actor": "agent",
+      "tool": "request_decision",
+      "amount": {"minor": 125000, "currency": "INR"},
+      "expect_outcome": "allow",
+      "chat": [
+        {"speaker": "asha", "text": "Reorder my usual milk and bread, please. I'll pay by UPI."},
+        {"speaker": "shopbot", "text": "Your usual basket at FreshMart comes to INR 1,250. Checking with AgentPay Guard before I pay."}
+      ]
+    },
+    {
+      "actor": "agent",
+      "tool": "create_payment",
+      "chat": [
+        {"speaker": "shopbot", "text": "Allowed. On UPI you approve every payment yourself: please approve INR 1,250 to FreshMart on your phone."}
+      ]
+    },
+    {
+      "actor": "payer",
+      "action": "approve_upi",
+      "chat": [
+        {"speaker": "asha", "text": "Approving it now."}
+      ]
+    },
+    {
+      "actor": "agent",
+      "tool": "get_payment",
+      "until_status": ["captured", "failed"],
+      "chat": [
+        {"speaker": "shopbot", "text": "Waiting for the bank to confirm the payment."}
+      ]
+    },
+    {
+      "actor": "tenant",
+      "route": "POST /v1/payments/{payment_id}/refunds",
+      "body": {"amount": {"minor": 50000, "currency": "INR"}, "reason": "The bread came back"},
+      "chat": [
+        {"speaker": "asha", "text": "The bread was stale. I've sent it back."}
+      ]
+    },
+    {
+      "actor": "tenant",
+      "route": "GET /v1/payments/{payment_id}/refunds/{refund_id}",
+      "until_status": ["processed", "failed"]
+    }
+  ],
+  "expected": {
+    "outcome": "allow",
+    "reason_codes": [],
+    "payment_status": "captured",
+    "refund_status": "processed"
+  },
+  "what_to_notice": "The Decision is the same allow a card gets: how Asha pays never changes policy. After the allow, the Payment stays scheduled with no Rail charge until Asha gives her UPI address, and only its masked form (as•••@okdemo) is kept. Had she declined, or not answered within the 15-minute Payment window, the Payment would have failed and the allow been Voided, so it never counts in Spent this month and is never charged late. The Refund goes through the same API and rail as a card's."
+}

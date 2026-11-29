@@ -39,6 +39,7 @@ _REFUSED = "token_mock_refused"  # refused outright: failed, with nothing to set
 _TIMES_OUT = "token_mock_times_out"  # the charge is made, then the call times out
 _NOTICE_FAILS = "token_mock_notice_fails"  # its Pre-debit notice fails after scheduling
 _FAILURE_CODE = "BAD_REQUEST_ERROR"  # Razorpay's code for a declined debit
+_UPI_DECLINES = "failure"  # a UPI address `failure@…` declines, as `failure@razorpay` does
 
 
 class MockRail:
@@ -162,6 +163,35 @@ class MockRail:
             )
             self._charges[key] = debited
             return debited
+
+    def collect(
+        self,
+        tenant_id: TenantId,
+        rail_token: RailToken,
+        amount: Money,
+        payment_id: PaymentId,
+        upi_address: str,
+        idempotency_key: IdempotencyKey,
+    ) -> RailCharge:
+        """One-time UPI: as Razorpay's test addresses do, a `failure@` address declines;
+        any other approves at once, and the debit settles like a card's."""
+        with self._lock:
+            key = (tenant_id, payment_id)
+            if (existing := self._charges.get(key)) is not None:
+                return existing  # one Rail charge per Payment (ADR-0014)
+            self._booked[key] = self._booked.get(key, 0) + 1
+            if upi_address.split("@")[0] == _UPI_DECLINES:
+                charge = RailCharge(
+                    payment_id=payment_id,
+                    status="failed",
+                    amount=amount,
+                    failure_code=_FAILURE_CODE,
+                )
+            else:
+                charge = self._debited(key, amount)
+            self._charges[key] = charge
+            self._tokens[key] = rail_token
+            return charge
 
     def get_charge(self, tenant_id: TenantId, payment_id: PaymentId) -> RailCharge | None:
         with self._lock:

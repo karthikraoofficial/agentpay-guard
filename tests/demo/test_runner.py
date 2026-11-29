@@ -425,6 +425,28 @@ async def test_fast_forward_waits_for_the_visitors_press(api: Api, keys: tuple[s
     assert pressed["consent"]["status"] == "expired"
 
 
+async def test_a_upi_payer_step_waits_for_the_address_the_visitor_types(
+    api: Api, keys: tuple[str, str], caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    async with runner(api, keys) as client:
+        run_id = (await start(client, "F10")).json()["run_id"]
+        for step in (0, 1, 2):  # setup, the allow, the Payment
+            card = (await client.post(f"/runs/{run_id}/next", json={"step": step})).json()
+            assert not card["waiting"], card
+        asking = (await client.post(f"/runs/{run_id}/next", json={"step": 3})).json()
+        typed = {"step": 3, "upi_address": "asha.visitor@okdemo"}
+        approved = (await client.post(f"/runs/{run_id}/next", json=typed)).json()
+
+    assert asking["waiting"] and asking["upi"]
+    assert not approved["waiting"]
+    assert approved["call"]["name"] == "POST /v1/payments/{payment_id}/upi-collect"
+    assert approved["call"]["request"] == {"upi_address": "as•••@okdemo"}
+    assert approved["call"]["response"]["rail_payment_id"].startswith("pay_mock_")
+    assert "asha.visitor" not in json.dumps(approved)
+    assert "asha.visitor" not in caplog.text
+
+
 class RunnerSender:
     """The worker's Tenant webhook sender, posting to the runner's receiver in-process."""
 

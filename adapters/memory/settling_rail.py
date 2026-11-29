@@ -90,6 +90,17 @@ class SettlingMockRail:
     ) -> RailCharge:
         raise NotImplementedError("the settling rail only answers the worker's sweep")
 
+    def collect(
+        self,
+        tenant_id: TenantId,
+        rail_token: RailToken,
+        amount: Money,
+        payment_id: PaymentId,
+        upi_address: str,
+        idempotency_key: IdempotencyKey,
+    ) -> RailCharge:
+        raise NotImplementedError("the settling rail only answers the worker's sweep")
+
     def refund(
         self,
         tenant_id: TenantId,

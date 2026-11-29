@@ -148,6 +148,22 @@ class PaymentRail(Protocol):
         for the Payment."""
         ...
 
+    def collect(
+        self,
+        tenant_id: TenantId,
+        rail_token: RailToken,
+        amount: Money,
+        payment_id: PaymentId,
+        upi_address: str,
+        idempotency_key: IdempotencyKey,
+    ) -> RailCharge:
+        """One-time UPI (ADR-0034): ask the Payer at `upi_address` to approve the Payment.
+        The address is used for this request only and never kept. Keyed by Payment id, so
+        asking again never makes a second charge. A decline comes back as `failed`; an
+        approval as `scheduled` with a rail payment id, settled later as a card debit is;
+        an unknown outcome raises `RailUnavailable`."""
+        ...
+
     def get_charge(self, tenant_id: TenantId, payment_id: PaymentId) -> RailCharge | None:
         """The charge for a Payment as the rail sees it now, or None if there is none."""
         ...
@@ -582,7 +598,13 @@ class TenantDirectory(Protocol):
     ) -> list[tuple[TenantId, PaymentId]]:
         """Payments still scheduled that were made before `created_before` and are not in
         a Pre-debit notice period at `now`, in every Tenant, oldest first: what the
-        reconciliation sweep asks the rail about. Only those on `rail`, if given."""
+        reconciliation sweep asks the rail about. Only those on `rail`, if given. Never a
+        one-time UPI Payment still waiting for the Payer: nothing has reached the rail."""
+        ...
+
+    def unapproved_payments(self, now: datetime) -> list[tuple[TenantId, PaymentId]]:
+        """One-time UPI Payments still waiting for the Payer whose Payment window ended
+        by `now`, in every Tenant, earliest first: what the window-end step fails."""
         ...
 
     def pending_refunds(

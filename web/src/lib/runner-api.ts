@@ -49,6 +49,9 @@ export type Card = {
   // A webhooks step: every Tenant webhook about this run that the Demo runner's receiver
   // checked and kept, in the order they arrived (H8).
   webhooks: ReceivedWebhook[] | null;
+  // A one-time UPI Payer step (ADR-0034): while it waits, the phone asks Asha for her UPI
+  // address; afterwards `call.response` is the Payment, with the address masked.
+  upi: boolean;
   waiting: boolean;
   finished: boolean;
   mismatches: string[];
@@ -158,10 +161,21 @@ export function startRun(scenario: string): Promise<Result<Started>> {
 
 // `step` is the step the page means: asking again for the one just run gives its card
 // back instead of running it twice, so a double click or a retry is safe.
-// `press` is the visitor pressing the fast-forward this step is waiting on.
-export function nextStep(runId: string, step: number, press = false): Promise<Result<Card>> {
-  return post(`/runs/${encodeURIComponent(runId)}/next`, { step, press });
+// `press` is the visitor pressing the fast-forward this step is waiting on; `upiAddress`,
+// the UPI address they typed as Asha on a one-time UPI step. The API keeps it only masked.
+export function nextStep(
+  runId: string,
+  step: number,
+  press = false,
+  upiAddress: string | null = null,
+): Promise<Result<Card>> {
+  const body = upiAddress === null ? { step, press } : { step, press, upi_address: upiAddress };
+  return post(`/runs/${encodeURIComponent(runId)}/next`, body);
 }
+
+// The simulated rail's test addresses (demo/scenario.py): the decline one fails the Payment.
+export const UPI_APPROVES = "asha@okdemo";
+export const UPI_DECLINES = "failure@mock";
 
 export function verifyRun(runId: string): Promise<Result<Verification>> {
   return post(`/runs/${encodeURIComponent(runId)}/verify`, {});

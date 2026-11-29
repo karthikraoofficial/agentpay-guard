@@ -96,7 +96,10 @@ mandates = Table(
     Column("rail_customer_ref", String, nullable=True),
     Column("rail_token_ref", String, nullable=True),
     Column("rail_display", String, nullable=True),
+    # The Rail token's Instrument kind (#302); NULL on a card, as on every older Mandate.
+    Column("rail_instrument_kind", String, nullable=True),
     ForeignKeyConstraint(["tenant_id", "payer_id"], ["payers.tenant_id", "payers.payer_id"]),
+    CheckConstraint("rail_instrument_kind = 'upi_once'", name="mandates_rail_instrument_kind"),
     CheckConstraint(
         "(rail IS NULL) = (rail_customer_ref IS NULL) AND (rail IS NULL) = (rail_token_ref IS NULL)"
         " AND (rail IS NULL) = (rail_display IS NULL) AND rail IN ('razorpay', 'mock')",
@@ -289,11 +292,17 @@ payments = Table(
     Column("rail_payment_id", String, nullable=True),
     Column("failure_code", String, nullable=True),
     Column("debit_after", DateTime(timezone=True), nullable=True),
+    Column("instrument_kind", String, nullable=False, server_default="card"),
+    Column("approve_by", DateTime(timezone=True), nullable=True),
+    Column("upi_address", String, nullable=True),  # masked (non-negotiable 7)
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
     ForeignKeyConstraint(
         ["tenant_id", "decision_id"], ["decisions.tenant_id", "decisions.decision_id"]
     ),
+    CheckConstraint("instrument_kind IN ('card', 'upi_once')", name="payments_instrument_kind"),
+    # The window-end step's lookup of UPI Payments the Payer never approved (#302).
+    Index("ix_payments_status_approve_by", "status", "approve_by"),
     # One Payment per Decision (ADR-0014).
     Index("ux_payments_tenant_decision", "tenant_id", "decision_id", unique=True),
     CheckConstraint("status IN ('scheduled', 'captured', 'failed')", name="payments_status"),

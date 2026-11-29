@@ -153,6 +153,19 @@ class RazorpayRail:
             update={"rail_payment_id": _parsed(lambda: str(made["razorpay_payment_id"]))}
         )
 
+    def collect(
+        self,
+        tenant_id: TenantId,
+        rail_token: RailToken,
+        amount: Money,
+        payment_id: PaymentId,
+        upi_address: str,
+        idempotency_key: IdempotencyKey,
+    ) -> RailCharge:
+        # A Razorpay Rail token is never one-time UPI yet (RAIL_INSTRUMENTS), so no
+        # Payment reaches here. S2S UPI collect comes with #303.
+        raise NotImplementedError("one-time UPI on Razorpay is #303")
+
     def get_charge(self, tenant_id: TenantId, payment_id: PaymentId) -> RailCharge | None:
         order = self._find_order(tenant_id, payment_id)
         return None if order is None else self._charge(payment_id, order)

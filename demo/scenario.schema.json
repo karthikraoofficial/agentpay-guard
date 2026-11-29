@@ -456,13 +456,15 @@
     },
     "HumanStep": {
       "additionalProperties": false,
-      "description": "A person acts: Asha on her Consent link, or the reviewer on a Review link.\n\nThe run mints the link. When a visitor plays Asha, the step waits until she has\nanswered on the consent screen; in CI the engine answers for her, sending each of\n`taps` with one idempotency key, as a double tap on a slow connection would.",
+      "description": "A person acts: Asha on her Consent link, or the reviewer on a Review link.\n\nThe run mints the link. When a visitor plays Asha, the step waits until she has\nanswered on the consent screen; in CI the engine answers for her, sending each of\n`taps` with one idempotency key, as a double tap on a slow connection would.\n\nOn one-time UPI (`approve_upi`, `decline_upi`), Asha approves the last Payment at the\nrail instead: she types her UPI address in the phone frame, and the run sends it with\nPOST /v1/payments/{payment_id}/upi-collect (ADR-0034). In CI the engine sends a test\naddress: one the mock rail approves, or `failure@mock`, which it declines.",
       "properties": {
         "action": {
           "enum": [
             "approve",
             "decline",
             "ignore",
+            "approve_upi",
+            "decline_upi",
             "sign_off",
             "regenerate"
           ],
@@ -674,7 +676,8 @@
             "token_mock_fails",
             "token_mock_refused",
             "token_mock_times_out",
-            "token_mock_notice_fails"
+            "token_mock_notice_fails",
+            "token_mock_upi"
           ],
           "title": "Card",
           "type": "string"

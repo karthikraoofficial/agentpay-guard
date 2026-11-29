@@ -75,6 +75,18 @@ class RoutedRail:
         rail = self._for_token(rail_token)
         return rail.debit(tenant_id, rail_token, amount, payment_id, idempotency_key)
 
+    def collect(
+        self,
+        tenant_id: TenantId,
+        rail_token: RailToken,
+        amount: Money,
+        payment_id: PaymentId,
+        upi_address: str,
+        idempotency_key: IdempotencyKey,
+    ) -> RailCharge:
+        rail = self._for_token(rail_token)
+        return rail.collect(tenant_id, rail_token, amount, payment_id, upi_address, idempotency_key)
+
     def get_charge(self, tenant_id: TenantId, payment_id: PaymentId) -> RailCharge | None:
         rail = self._for_payment(tenant_id, payment_id)
         return None if rail is None else rail.get_charge(tenant_id, payment_id)
