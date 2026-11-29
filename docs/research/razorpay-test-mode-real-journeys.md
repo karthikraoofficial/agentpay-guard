@@ -1,6 +1,6 @@
 # Razorpay test mode: which demo journeys can be real
 
-_2026-11-24. Research only, from razorpay.com/docs. Nothing here has been checked against the API yet; see "Open questions"._
+_2026-11-24, research from razorpay.com/docs. Checked against the shared test account on 2026-11-26 (#299): see "What #299 settled", which wins where it disagrees with the sections below it._
 
 The hosted demo runs on the mock rail. This note asks which steps of a journey could call real Razorpay **test mode** instead. Repo context: ADR-0012 (one shared test account), ADR-0013 (card recurring, Checkout-made tokens), ADR-0017 (debit 36 h 5 min after the notice; test tokens die at 23:59:59 IST the next day) and ADR-0024 (refunds start in our API).
 
@@ -77,12 +77,119 @@ What the adapter calls today (`adapters/razorpay/rail.py`, `wizard.py`): `POST /
 
 So the realistic "real" journey today is: real Checkout consent, then a real ₹1 capture, then a real refund. The Agent's own Payment, its later debit and any Dispute stay on the mock rail, or a hybrid: real token, mock debit.
 
+## What #299 settled (2026-11-26, rechecked to 2026-11-29)
+
+Measured by hand on the shared test account with the throwaway prototype on branch `prototype/299-razorpay-test-facts`. The raw numbers are in "Measured" below.
+
+| Question | Answer | Evidence |
+|---|---|---|
+| One-time UPI through test Checkout | **Not through Checkout. Possible through S2S UPI collect, which Razorpay enabled on 26 Nov.** | Desktop test Checkout offers UPI as a QR code or Intent only, with no field for a UPI ID, so `success@razorpay` and `failure@razorpay` can't be entered there, and a test QR can't be paid. Razorpay support confirmed this is expected: UPI Collect, the flow `success@razorpay` belongs to, is sunset in Checkout in test and live mode under RBI/NPCI rules, and UPI can't otherwise be simulated in test mode. At 00:21 on 26 Nov the two other routes returned 404 (the "Measured" lines below): S2S UPI (`POST /v1/payments/create/upi`) and the QR Codes API (`POST /v1/payments/qr_codes`, which the `/bharatqr/pay/test` simulation needs). **Later on 26 Nov Razorpay enabled S2S UPI on the account** (other S2S methods would need a PCI DSS AOC). A probe on ₹10 test orders then found: collect with `success@razorpay` **captured in about 1 s**; collect with `failure@razorpay` **failed** (`BAD_REQUEST_ERROR`, `payment_failed`); intent returned a `upi://` link and **captured on its own, with no Payer step**, so it shows nothing. The QR Codes API is still waiting on Razorpay's eligibility review. |
+| Card registration with `payment_capture: true` | **Captured.** | Both registration payments went `created` → `captured` 5–15 s after Checkout submitted. `payment.authorized` and `payment.captured` webhooks arrived signed, about 1 s after each event. **No auto-refund within 3 days:** the kept ₹1 registration payment (`pay_U4W387FAcrHrS1`, captured 26 Nov at 00:30 IST) still read `captured` with 0 paise refunded and no refunds on 27 Nov at 13:07 and on 29 Nov at 01:16 IST, 3 days 46 min after capture. Whether it is refunded later is still open. |
+| Card registration above ₹1 | **Accepted.** | A ₹5 registration order was created, paid in Checkout and captured, and it registered a token like the ₹1 one. |
+| Refund time to `processed` (normal speed) | **Seconds.** | Two normal refunds on a captured card payment reached `processed` 7 s and 9 s after creation. |
+| `X-Refund-Idempotency` | **Honoured.** | Three identical calls with one key, about 2 s apart, all returned HTTP 200 with the same refund id. The payment holds that one refund. |
+| `refund.created` / `refund.processed` webhooks | **Delivered, about 30 s after the event.** | Retest at 01:02: a normal refund created at 01:02:31. Both events were created at 01:02:36 and arrived signed at 01:03:04 and 01:03:08, about 30 s later. Payment events take about 1 s. In the first run (00:32), the webhook had been **edited** to a new URL. It delivered payment events but no refund events in ~3 minutes, though every event was ticked. For the retest a **new** webhook was added, with the same events ticked, and it delivered both. The Dashboard shows no delivery log, so the cause on Razorpay's side is unknown. **When setting up the hosted demo, create a new webhook rather than editing an existing one.** |
+| Card token life | **Outlives both #75's next-day cutoff and the docs' 3 days; the end is still pending.** | Both tokens report `expired_at` 2026-11-30 23:59:59 IST, about 4 days 23.5 h after registration. That's neither the docs' 3 days nor #75's 23:59:59 the next day. Their `recurring_details.status` is `confirmed`, but their top-level `status` is `failed`, with no error code. Our adapter reads only `expired_at`. On the 27 Nov 13:07 IST recheck, past #75's cutoff, every token still read `recurring_status` `confirmed` with the same `expired_at`. On the 29 Nov 01:16 IST recheck, 3 days 46 min after the kept token was registered and so past the docs' 3 days, all three tokens still read the same: `recurring_status` `confirmed`, top-level `status` `failed` (unchanged since registration), and `expired_at` 30 Nov 23:59:59 IST. That recheck was a manual run of the scheduled script, because the 01:13 task never ran. The recheck after 30 Nov 23:59 IST will show whether the token dies at that `expired_at`. |
+| Card debit after a Pre-debit notice | **Unproven: Razorpay answers HTTP 500.** | With Charge at Will enabled, the debit on order `order_U5CSCtVWIBZBtk` (₹2, kept token, notice `delivered`, debit allowed from 29 Nov 06:04:19 IST) was tried 6 times on 29 Nov between 12:01 and 15:03 IST. Every call to `POST /v1/payments/create/recurring` returned HTTP 500 `SERVER_ERROR`, "We are facing some trouble completing your request at the moment. Please try again shortly." No payment was created: the order stays `attempted`, `amount_paid` 0, with no payments, though each call raised its `attempts` count (6). The token still read `confirmed`. Raised with Razorpay support. |
+| Disputes in test mode | **None possible.** | `GET /v1/disputes` returns none. The test Disputes page lists none and offers no create or simulate option, and a captured test payment's page has no dispute action. |
+
+**For PRD #298:**
+- **Real one-time UPI, the PRD's only fully real journey, works through S2S UPI collect** (decided 26 Nov). The Payer types a UPI ID in the phone frame; it goes straight to Razorpay and isn't stored, and the Payment keeps it masked (#302, ADR-0034: the Rail token holds no address). `success@razorpay` captures in about 1 s and `failure@razorpay` fails, so both outcomes can be shown. Checkout's UPI screen can't be used (QR or Intent only), and S2S intent captures without any Payer step. Collect works in test mode; Razorpay says it is sunset for live Checkout, which doesn't matter while the hosted demo stays on test keys.
+- **Real card mode works as planned up to the debit:** Checkout consent, the registration charge (₹1, or more) captured, and refunds that settle in seconds.
+- **A real refund settles by Rail webhook in test mode, as the PRD planned,** about 30 s after it's made. Reconciliation remains the backstop.
+- **Disputes stay simulated.**
+- **The real card debit is still unproven.** The route block is gone, but the debit now fails with Razorpay's own HTTP 500. The first attempt, on 27 Nov at 13:07 IST (`POST /v1/payments/create/recurring`, order `order_U4WJGS5sCI3ElC`, ₹2, 36 h 5 min after a `delivered` notice, ADR-0017), was refused at the route: HTTP 400 `BAD_REQUEST_ERROR`, "The requested URL was not found on the server." **Razorpay support explained the cause (27 Nov):** Razorpay sells recurring payments as two products that can't both be on one account. *Subscriptions* bills on a fixed schedule. *Charge at Will* charges on demand, and `/payments/create/recurring` is its API. This account had Subscriptions, so the route was refused. An Agent-initiated Payment is a Charge at Will debit (ADR-0013), and nothing in AgentPay Guard uses Subscriptions. **Razorpay enabled Charge at Will on 27 Nov at about 18:00 IST.** A fresh notice went out at 17:59 (order `order_U5CSCtVWIBZBtk`, ₹2, on the kept token). Charging it at once was refused with `pre_debit_notification_failed`, the expected too-early answer rather than the 404, so the route is now open. Razorpay allowed that debit from 29 Nov at 06:04:19 IST. **Every attempt on 29 Nov, six between 12:01 and 15:03 IST, got HTTP 500 `SERVER_ERROR` ("try again shortly"), and no payment was made** (see the table). So it is still unknown whether a token registered before the switch stays chargeable, and whether a test-mode card debit can capture at all. Why the route answered `pre_debit_notification_failed` on 26 Nov, before the switch, is unexplained; Razorpay may have changed the account's products when it enabled S2S UPI between the two calls. ADR-0013's and ADR-0017's "a test-mode card debit can never complete" stands until a debit captures. **For the hosted demo's real card mode, the Razorpay account must have Charge at Will, not Subscriptions,** and the demo should keep saying the debit comes 36 h later, as the PRD already plans, rather than promising it captures.
+
+<!-- measured:start -->
+## Measured (#299, last updated 2026-11-29)
+
+_Measured by hand against the shared Razorpay test account. Times are IST._
+
+### One-time UPI through test Checkout
+
+| Run | Measured | Final | Payment created → seen final | Webhooks (s after create) |
+|---|---|---|---|---|
+| success | 2026-11-25T23:48 | None | None s | none |
+| failure | 2026-11-26T00:00 | None | None s | none |
+
+Checkout's UPI screen: the upi page on razorpay checkout only shows a qr code, but doesn't allow me to enter a upi id. Nothing I do enables me to enter a upi id, the QR code is the only way to checkout via upi payment method
+
+### Card registration order
+
+| Label | Amount | Measured | Result | Token expired_at (at registration) |
+|---|---|---|---|---|
+| kept | 100 paise | 2026-11-26T00:29 | captured | 2026-11-30T23:59:59+05:30 |
+| above1 | 500 paise | 2026-11-26T00:31 | captured | 2026-11-30T23:59:59+05:30 |
+| hook | 100 paise | 2026-11-26T01:02 | captured | 2026-11-30T23:59:59+05:30 |
+
+### Refunds
+
+- `X-Refund-Idempotency`, three identical 100-paise calls on pay_U4W4HXN18TF3sB: HTTP 200 rfnd_U4W5YFjIq90Z1M, HTTP 200 rfnd_U4W5YFjIq90Z1M, HTTP 200 rfnd_U4W5YFjIq90Z1M. Refunds on the payment: 1 → honoured: **True**.
+- rfnd_U4W5fC28l5edjT (on pay_U4W4HXN18TF3sB): pending seen +2.0 s, processed seen +7.0 s, processed seen +333.0 s; webhooks: none.
+- rfnd_U4W5YFjIq90Z1M (on pay_U4W4HXN18TF3sB): processed seen +9.0 s, processed seen +340.0 s; webhooks: none.
+
+### Later rechecks (auto-refund, token life)
+
+- 2026-11-26T00:38 kept: payment captured, refunded 0 paise, token failed/confirmed, expired_at 2026-11-30T23:59:59+05:30.
+- 2026-11-26T00:38 above1: payment refunded, refunded 500 paise, token failed/confirmed, expired_at 2026-11-30T23:59:59+05:30.
+- 2026-11-26T01:07 kept: payment captured, refunded 0 paise, token failed/confirmed, expired_at 2026-11-30T23:59:59+05:30.
+- 2026-11-26T01:07 above1: payment refunded, refunded 500 paise, token failed/confirmed, expired_at 2026-11-30T23:59:59+05:30.
+- 2026-11-26T01:07 hook: payment refunded, refunded 100 paise, token failed/confirmed, expired_at 2026-11-30T23:59:59+05:30.
+- 2026-11-27T13:07 kept: payment captured, refunded 0 paise, token failed/confirmed, expired_at 2026-11-30T23:59:59+05:30.
+- 2026-11-27T13:07 above1: payment refunded, refunded 500 paise, token failed/confirmed, expired_at 2026-11-30T23:59:59+05:30.
+- 2026-11-27T13:07 hook: payment refunded, refunded 100 paise, token failed/confirmed, expired_at 2026-11-30T23:59:59+05:30.
+- 2026-11-29T01:16 kept: payment captured, refunded 0 paise, token failed/confirmed, expired_at 2026-11-30T23:59:59+05:30.
+- 2026-11-29T01:16 above1: payment refunded, refunded 500 paise, token failed/confirmed, expired_at 2026-11-30T23:59:59+05:30.
+- 2026-11-29T01:16 hook: payment refunded, refunded 100 paise, token failed/confirmed, expired_at 2026-11-30T23:59:59+05:30.
+- 2026-11-29T12:01 kept: payment captured, refunded 0 paise, token failed/confirmed, expired_at 2026-11-30T23:59:59+05:30.
+- 2026-11-29T12:01 above1: payment refunded, refunded 500 paise, token failed/confirmed, expired_at 2026-11-30T23:59:59+05:30.
+- 2026-11-29T12:01 hook: payment refunded, refunded 100 paise, token failed/confirmed, expired_at 2026-11-30T23:59:59+05:30.
+- 2026-11-29T12:01 kept: payment captured, refunded 0 paise, token failed/confirmed, expired_at 2026-11-30T23:59:59+05:30.
+- 2026-11-29T12:01 above1: payment refunded, refunded 500 paise, token failed/confirmed, expired_at 2026-11-30T23:59:59+05:30.
+- 2026-11-29T12:01 hook: payment refunded, refunded 100 paise, token failed/confirmed, expired_at 2026-11-30T23:59:59+05:30.
+- 2026-11-29T13:02 kept: payment captured, refunded 0 paise, token failed/confirmed, expired_at 2026-11-30T23:59:59+05:30.
+- 2026-11-29T13:02 above1: payment refunded, refunded 500 paise, token failed/confirmed, expired_at 2026-11-30T23:59:59+05:30.
+- 2026-11-29T13:02 hook: payment refunded, refunded 100 paise, token failed/confirmed, expired_at 2026-11-30T23:59:59+05:30.
+- 2026-11-29T14:03 kept: payment captured, refunded 0 paise, token failed/confirmed, expired_at 2026-11-30T23:59:59+05:30.
+- 2026-11-29T14:03 above1: payment refunded, refunded 500 paise, token failed/confirmed, expired_at 2026-11-30T23:59:59+05:30.
+- 2026-11-29T14:03 hook: payment refunded, refunded 100 paise, token failed/confirmed, expired_at 2026-11-30T23:59:59+05:30.
+- 2026-11-29T15:03 kept: payment captured, refunded 0 paise, token failed/confirmed, expired_at 2026-11-30T23:59:59+05:30.
+- 2026-11-29T15:03 above1: payment refunded, refunded 500 paise, token failed/confirmed, expired_at 2026-11-30T23:59:59+05:30.
+- 2026-11-29T15:03 hook: payment refunded, refunded 100 paise, token failed/confirmed, expired_at 2026-11-30T23:59:59+05:30.
+- Listened 2026-11-26T01:02 → 01:03 for `refund*` webhooks: 2 arrived.
+
+### Card debit after a Pre-debit notice (kept token)
+
+- 2026-11-26T00:45 notice on order_U4WJGS5sCI3ElC (200 paise): status created, payment_after 2026-11-27T12:50:43+05:30. Immediate debit: {'status': 400, 'code': 'BAD_REQUEST_ERROR', 'reason': 'pre_debit_notification_failed', 'description': 'The payment request failed as the pre-debit notification was not sent to the customer'}.
+- Debit at 2026-11-27T13:07 (token {'status': 'failed', 'recurring_status': 'confirmed', 'created_at': '2026-11-26T00:30:26+05:30', 'expired_at': '2026-11-30T23:59:59+05:30'}): {'status': 400, 'code': 'BAD_REQUEST_ERROR', 'reason': None, 'description': 'The requested URL was not found on the server.'}; final None .
+- 2026-11-27T17:59 notice on order_U5CSCtVWIBZBtk (200 paise): status created, payment_after 2026-11-29T06:04:19+05:30. Immediate debit: {'status': 400, 'code': 'BAD_REQUEST_ERROR', 'reason': 'pre_debit_notification_failed', 'description': 'The payment request failed as the pre-debit notification was not sent to the customer'}.
+
+### Disputes
+
+- 2026-11-26T00:15 `GET /disputes` returned 0 dispute(s).
+- 2026-11-26T00:17 the disputes page opens. but there are no disputes created.
+- 2026-11-26T00:17 no
+
+### Other observations
+
+- 2026-11-26T00:12 (upi_failure_ui) the refund page on razorpay checkout only shows a qr code, but doesn't allow me to enter a upi id. There was no option to enter the upi id anywhere
+- 2026-11-26T00:21 (upi_s2s) POST /v1/payments/create/upi (collect with success@razorpay, and intent) on a fresh test order: 404 'The requested URL was not found on the server' — S2S UPI isn't enabled on this account.
+- 2026-11-26T00:21 (upi_qr_codes) POST /v1/payments/qr_codes (type upi_qr): 404, so the QR Codes API (and its /bharatqr/pay/test simulation) isn't enabled on this account either.
+- 2026-11-26T00:21 (card_customer_name) First card run failed before any order: POST /customers refuses a name containing '#' (400 input_validation_failed, 'The name format is invalid'). Prototype bug, fixed.
+
+Webhooks received: 8, unsigned or bad signature: 0.
+<!-- measured:end -->
+
 ## Open questions to settle with a prototype
 
-1. With `payment_capture: true` on the card registration order, does the ₹1 payment end `captured` in test mode, and does it ever auto-refund?
-2. Is a card registration order above ₹1 accepted?
-3. How long does a test-mode normal refund take to reach `processed`? Do `refund.created` and `refund.processed` arrive at the test webhook? Is `X-Refund-Idempotency` honoured in test mode?
-4. Does the test Dashboard offer any way to raise a dispute on a test payment? (Check the Disputes tab in test mode, or ask Razorpay support.)
+_Answered by #299 where marked; see "What #299 settled"._
+
+1. With `payment_capture: true` on the card registration order, does the ₹1 payment end `captured` in test mode, and does it ever auto-refund? **Captured: yes. Auto-refund: none within 3 days (still captured, nothing refunded, on 29 Nov at 01:16 IST); later is open.**
+2. Is a card registration order above ₹1 accepted? **Yes (₹5).**
+3. How long does a test-mode normal refund take to reach `processed`? Do `refund.created` and `refund.processed` arrive at the test webhook? Is `X-Refund-Idempotency` honoured in test mode? **7–9 s; both arrive, about 30 s after the event; honoured.**
+4. Does the test Dashboard offer any way to raise a dispute on a test payment? (Check the Disputes tab in test mode, or ask Razorpay support.) **No.**
 5. UPI Autopay in test mode: can a mandate be registered with `success@razorpay` at all, and how soon after the notice does the decoupled `payment_after` debit go through?
-6. Is a card token's test-mode life 3 days (the docs) or until 23:59:59 IST the next day (our #75 measurement)? Re-measure once.
+6. Is a card token's test-mode life 3 days (the docs) or until 23:59:59 IST the next day (our #75 measurement)? Re-measure once. **Longer than both: still `confirmed` past 3 days (29 Nov at 01:16 IST), with `expired_at` 30 Nov 23:59:59 IST. The recheck after that decides whether it dies then.**
 7. eMandate in test mode: how soon after registration is the token `confirmed`, and how soon does a debit settle?
+8. Can this account take a one-time UPI payment in test mode at all, through S2S UPI or QR Codes once Razorpay enables them? (Ask Razorpay support.) **Yes, through S2S UPI collect, enabled on 26 Nov: `success@razorpay` captures in about 1 s. The QR Codes API is still under review.**
+9. If tokens now outlive 36 h 5 min, does a real test-mode card debit complete? **Unproven.** The first attempt hit the Subscriptions-only route block. Razorpay enabled Charge at Will on 27 Nov, and every attempt on 29 Nov (6, from 12:01 to 15:03 IST) got HTTP 500 `SERVER_ERROR` with no payment made. Raised with Razorpay support; a retry needs a fresh token and notice, 36 h 5 min apart.
