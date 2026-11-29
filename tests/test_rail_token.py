@@ -31,9 +31,11 @@ def test_a_one_time_upi_token_on_the_mock_rail_says_so() -> None:
     assert token.model_dump() == UPI
 
 
-def test_razorpay_takes_no_one_time_upi_token_yet() -> None:
-    with pytest.raises(ValidationError, match="upi_once"):
-        RailToken.model_validate(UPI | {"rail": "razorpay"})
+def test_razorpay_takes_a_one_time_upi_token() -> None:
+    """Through S2S UPI collect (#303)."""
+    token = RailToken.model_validate(UPI | {"rail": "razorpay"})
+
+    assert (token.rail, token.instrument_kind) == ("razorpay", "upi_once")
 
 
 def test_a_rail_token_never_shows_a_upi_address() -> None:

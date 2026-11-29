@@ -155,11 +155,14 @@ class PaymentRail(Protocol):
         amount: Money,
         payment_id: PaymentId,
         upi_address: str,
+        expires_in_minutes: int,
         idempotency_key: IdempotencyKey,
     ) -> RailCharge:
         """One-time UPI (ADR-0034): ask the Payer at `upi_address` to approve the Payment.
         The address is used for this request only and never kept. Keyed by Payment id, so
-        asking again never makes a second charge. A decline comes back as `failed`; an
+        asking again never makes a second charge. The rail stops waiting for the Payer
+        after `expires_in_minutes`, so an approval can't outlive the Payment window. A
+        refusal, or a decline the rail knows at once, comes back as `failed`; an
         approval as `scheduled` with a rail payment id, settled later as a card debit is;
         an unknown outcome raises `RailUnavailable`."""
         ...

@@ -12,7 +12,7 @@ from core.domain.decisions import DecisionId
 from core.domain.mandates import MandateId, MandateStatus
 from core.domain.money import Money
 from core.domain.parties import TenantId
-from core.domain.rails import InstrumentKind, RailName, RailToken
+from core.domain.rails import RAIL_MIN_APPROVAL, InstrumentKind, RailName, RailToken
 
 PaymentId = NewType("PaymentId", str)
 PaymentStatus = Literal["scheduled", "captured", "failed"]
@@ -79,6 +79,14 @@ class Payment(BaseModel):
             and self.status == "scheduled"
             and self.upi_address is None
         )
+
+    @property
+    def approval_minutes(self) -> int:
+        """The whole minutes the Payer had left to approve when the rail was asked: at
+        least one, the shortest a rail waits."""
+        if self.approve_by is None:
+            raise ValueError("only a one-time UPI Payment waits for the Payer's approval")
+        return max(1, int((self.approve_by - self.updated_at).total_seconds() // 60))
 
     @property
     def rail_asked_at(self) -> datetime:
@@ -208,6 +216,8 @@ def collect_refusal(
         return "PAYMENT_NOT_AWAITING_PAYER"
     if payment.approve_by is None or now >= payment.approve_by:
         return "PAYMENT_WINDOW_CLOSED"
+    if payment.approve_by - now < RAIL_MIN_APPROVAL[payment.rail]:
+        return "PAYMENT_WINDOW_CLOSED"  # the rail's shortest collect would outlive it
     stop = debit_refusal(mandate_status=mandate_status, agent_disabled=agent_disabled)
     return None if stop is None else cast(CollectRefusal, stop)
 

@@ -97,6 +97,7 @@ class SettlingMockRail:
         amount: Money,
         payment_id: PaymentId,
         upi_address: str,
+        expires_in_minutes: int,
         idempotency_key: IdempotencyKey,
     ) -> RailCharge:
         raise NotImplementedError("the settling rail only answers the worker's sweep")

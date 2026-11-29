@@ -16,6 +16,11 @@ Refunds (#210, ADR-0024) work the same way: a refund is made on the Payment's ca
 Razorpay payment with our Refund id as its `receipt` and in its notes, and that payment's
 refunds are read first, so asking again for a Refund finds the one already made. The list
 is fetched by payment id, not searched, so a new refund is in it at once.
+
+One-time UPI (#303, ADR-0034): `collect` makes an order with no notice and asks the Payer
+through S2S UPI collect. It reads the order's payments first, as Razorpay would take a
+second collect on an order whose first one failed. An order no collect was made on is no
+charge. The address goes into that one request only.
 """
 
 import logging
@@ -38,6 +43,15 @@ from core.settings import Settings
 
 log = logging.getLogger(__name__)
 
+# The notes key that marks a one-time UPI order, which has no Pre-debit notice.
+INSTRUMENT_NOTE = "agentpay_instrument_kind"
+# Razorpay requires the Payer's device on an S2S payment. Placeholders, on test keys only
+# (ADR-0012); live mode would need the Payer's own (ADR-0034).
+_PAYER_DEVICE = {
+    "ip": "127.0.0.1",
+    "referer": "https://agentpay-guard.example",
+    "user_agent": "agentpay-guard",
+}
 # A refunded payment was captured first.
 _CAPTURED = frozenset({"captured", "refunded"})
 # The failure code of a Refund whose Payment Razorpay never captured.
@@ -160,15 +174,66 @@ class RazorpayRail:
         amount: Money,
         payment_id: PaymentId,
         upi_address: str,
+        expires_in_minutes: int,
         idempotency_key: IdempotencyKey,
     ) -> RailCharge:
-        # A Razorpay Rail token is never one-time UPI yet (RAIL_INSTRUMENTS), so no
-        # Payment reaches here. S2S UPI collect comes with #303.
-        raise NotImplementedError("one-time UPI on Razorpay is #303")
+        order = self._find_order(tenant_id, payment_id)
+        if order is not None:
+            charge = self._upi_charge(payment_id, order)
+            if charge is not None:
+                return charge  # asked already: Razorpay would take a second collect
+        notes = {PAYMENT_ID_NOTE: payment_id, TENANT_NOTE: tenant_id}
+        # Razorpay requires the Payer's email and contact, as on a card debit.
+        customer = self._lookup(f"/customers/{rail_token.customer_ref}")
+        try:
+            if order is None:
+                order = self._api.post(
+                    "/orders",
+                    {
+                        "amount": amount.minor,
+                        "currency": amount.currency,
+                        "payment_capture": True,
+                        "receipt": payment_id,
+                        "notes": notes | {INSTRUMENT_NOTE: "upi_once"},
+                    },
+                )
+            made = self._api.post(
+                "/payments/create/upi",
+                {
+                    "amount": amount.minor,
+                    "currency": amount.currency,
+                    "order_id": order["id"],
+                    "method": "upi",
+                    "email": customer["email"],
+                    "contact": customer["contact"],
+                    **_PAYER_DEVICE,
+                    "upi": {
+                        "flow": "collect",
+                        "vpa": upi_address,
+                        "expiry_time": expires_in_minutes,
+                    },
+                    "notes": notes,
+                },
+            )
+        except RazorpayRefused as refused:
+            log.warning("Razorpay refused the collect for Payment %s: %s", payment_id, refused)
+            return RailCharge(
+                payment_id=payment_id, status="failed", amount=amount, failure_code=refused.code
+            )
+        return RailCharge(
+            payment_id=payment_id,
+            status="scheduled",
+            amount=amount,
+            rail_payment_id=_parsed(lambda: str(made["razorpay_payment_id"])),
+        )
 
     def get_charge(self, tenant_id: TenantId, payment_id: PaymentId) -> RailCharge | None:
         order = self._find_order(tenant_id, payment_id)
-        return None if order is None else self._charge(payment_id, order)
+        if order is None:
+            return None
+        if (order.get("notes") or {}).get(INSTRUMENT_NOTE) == "upi_once":
+            return self._upi_charge(payment_id, order)
+        return self._charge(payment_id, order)
 
     def refund(
         self,
@@ -266,6 +331,16 @@ class RazorpayRail:
         # Attempted, but the payment isn't listed yet: still in flight, whatever the notice.
         scheduled = _parsed(lambda: _scheduled(payment_id, order))
         return scheduled.model_copy(update={"rail_payment_id": made["id"]}) if made else scheduled
+
+    def _upi_charge(self, payment_id: PaymentId, found: dict[str, Any]) -> RailCharge | None:
+        """The charge on a one-time UPI order, or None if the Payer was never asked: an
+        order alone is no charge."""
+        # By id, not the receipt search: these reads are never behind a collect just made.
+        order = self._lookup(f"/orders/{found['id']}")
+        payments = self._lookup(f"/orders/{found['id']}/payments")
+        if not payments["items"] and not order.get("attempts"):
+            return None
+        return self._charge(payment_id, order, payments)
 
     def _captured_payment(self, tenant_id: TenantId, payment_id: PaymentId) -> str | None:
         """Razorpay's id for the Payment's captured payment, or None if it has none."""

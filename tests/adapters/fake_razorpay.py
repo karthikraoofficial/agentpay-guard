@@ -13,6 +13,10 @@ returned when probed:
 - Refunds (#210): `POST /payments/{id}/refund` on a captured payment makes a refund,
   `GET /payments/{id}/refunds` lists them. A refund of an uncaptured payment, or beyond
   what is left of it, is a 400 `BAD_REQUEST_ERROR`.
+- One-time UPI (#303, probed 2026-11-29): `POST /payments/create/upi` answers only the
+  payment's id, whatever the address. A `failure@` payment then fails `BAD_REQUEST_ERROR`;
+  any other is captured. A paid order refuses another collect; an order whose payment
+  failed takes one, which can capture. An expiry under 5 minutes is refused.
 """
 
 import json
@@ -53,6 +57,10 @@ class FakeRazorpay:
     refunds: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     refund_status: str = "processed"
     refund_times_out_after_creating: bool = False
+    # One-time UPI: whether collects wait for the Payer, and time out before or after.
+    collects_pending: bool = False
+    collect_fails_before: bool = False
+    collect_times_out_after: bool = False
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
     def transport(self) -> httpx.MockTransport:
@@ -93,6 +101,8 @@ class FakeRazorpay:
             return self._create_order(json.loads(request.content))
         if request.method == "POST" and parts == ["payments", "create", "recurring"]:
             return self._debit(json.loads(request.content))
+        if request.method == "POST" and parts == ["payments", "create", "upi"]:
+            return self._collect(json.loads(request.content))
         if request.method == "GET" and parts == ["orders"]:
             receipt = request.url.params.get("receipt")
             return _collection([_listed(o) for o in self.orders if o["receipt"] == receipt])
@@ -119,7 +129,18 @@ class FakeRazorpay:
         return _error(404, "BAD_REQUEST_ERROR", "NA")
 
     def _create_order(self, body: dict[str, Any]) -> httpx.Response:
-        token = body.get("notification", {}).get("token_id")
+        if "notification" not in body:  # one-time UPI: no token, no Pre-debit notice
+            upi_order = {
+                "id": f"order_fake{len(self.orders) + 1:06d}",
+                "entity": "order",
+                **{k: body[k] for k in ("amount", "currency", "receipt", "notes")},
+                "status": "created",
+                "attempts": 0,
+                "created_at": self.now + len(self.orders),
+            }
+            self.orders.append(upi_order)
+            return httpx.Response(200, json=upi_order)
+        token = body["notification"].get("token_id")
         if token not in self.tokens:
             return _error(400, "BAD_REQUEST_ERROR", "input_validation_failed")
         created = self.now + len(self.orders)
@@ -175,6 +196,29 @@ class FakeRazorpay:
                 "razorpay_signature": "fake",
             },
         )
+
+    def _collect(self, body: dict[str, Any]) -> httpx.Response:
+        order = next((o for o in self.orders if o["id"] == body["order_id"]), None)
+        required = ("amount", "currency", "email", "contact", "ip", "referer", "user_agent")
+        if order is None or any(not body.get(k) for k in required):
+            return _error(400, "BAD_REQUEST_ERROR", "input_validation_failed")
+        if not 5 <= body["upi"]["expiry_time"] <= 5760:
+            return _error(400, "BAD_REQUEST_ERROR", "input_validation_failed", "expiry")
+        if order["status"] == "paid":
+            return _error(400, "BAD_REQUEST_ERROR", "input_validation_failed", "already paid")
+        if self.collect_fails_before:
+            raise httpx.ReadTimeout("fake timeout before the collect")
+        payment = self._payment(order, body["notes"])
+        declined = body["upi"]["vpa"].startswith("failure@")
+        if not self.collects_pending:
+            payment["status"] = "failed" if declined else "captured"
+            payment["error_code"] = "BAD_REQUEST_ERROR" if declined else None
+        order["attempts"] += 1
+        order["status"] = "paid" if payment["status"] == "captured" else "attempted"
+        if self.collect_times_out_after:
+            self.collect_times_out_after = False
+            raise httpx.ReadTimeout("fake timeout after the collect")
+        return httpx.Response(200, json={"razorpay_payment_id": payment["id"]})
 
     def _refund(self, payment_id: str, body: dict[str, Any]) -> httpx.Response:
         payment = next(

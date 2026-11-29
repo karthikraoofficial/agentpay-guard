@@ -294,7 +294,13 @@ def collect_upi(
     payment, rail_token = made[0]
     try:
         charge = rail.collect(
-            tenant, rail_token, payment.amount, payment.payment_id, body.upi_address, key
+            tenant,
+            rail_token,
+            payment.amount,
+            payment.payment_id,
+            body.upi_address,
+            payment.approval_minutes,
+            key,
         )
     except RailUnavailable:
         # Unclear: the Payer may have been asked. The Payment stays scheduled, and the
