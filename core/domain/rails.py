@@ -1,6 +1,7 @@
 """Rails and Rail tokens: which rail a Mandate's instrument is on (see GLOSSARY.md)."""
 
 import re
+from datetime import timedelta
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
@@ -25,10 +26,17 @@ RAIL_CURRENCIES: dict[RailName, frozenset[str] | None] = {
 # one-time UPI, on which the Payer approves each Payment at the rail (ADR-0034).
 InstrumentKind = Literal["card", "upi_once"]
 
-# The Instrument kinds each rail takes. One-time UPI on Razorpay comes with #303.
+# The Instrument kinds each rail takes.
 RAIL_INSTRUMENTS: dict[RailName, frozenset[InstrumentKind]] = {
-    "razorpay": frozenset({"card"}),
+    "razorpay": frozenset({"card", "upi_once"}),
     "mock": frozenset({"card", "upi_once"}),
+}
+
+# The shortest time a rail can give the Payer to approve a one-time UPI Payment. With less
+# of the Payment window left, the Payer isn't asked: the approval could outlive it (#303).
+RAIL_MIN_APPROVAL: dict[RailName, timedelta] = {
+    "razorpay": timedelta(minutes=5),
+    "mock": timedelta(0),
 }
 
 # The failure code of a charge whose Pre-debit notice the rail marked failed: the rail

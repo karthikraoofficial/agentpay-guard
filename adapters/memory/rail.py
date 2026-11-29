@@ -171,6 +171,7 @@ class MockRail:
         amount: Money,
         payment_id: PaymentId,
         upi_address: str,
+        expires_in_minutes: int,
         idempotency_key: IdempotencyKey,
     ) -> RailCharge:
         """One-time UPI: as Razorpay's test addresses do, a `failure@` address declines;

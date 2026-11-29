@@ -118,6 +118,7 @@ class SwitchedRail:
         amount: Money,
         payment_id: PaymentId,
         upi_address: str,
+        expires_in_minutes: int,
         idempotency_key: IdempotencyKey,
     ) -> RailCharge:
         self._check_up(tenant_id)
@@ -126,7 +127,13 @@ class SwitchedRail:
         ):
             return _declined(payment_id, amount)
         return self._inner.collect(
-            tenant_id, rail_token, amount, payment_id, upi_address, idempotency_key
+            tenant_id,
+            rail_token,
+            amount,
+            payment_id,
+            upi_address,
+            expires_in_minutes,
+            idempotency_key,
         )
 
     def get_charge(self, tenant_id: TenantId, payment_id: PaymentId) -> RailCharge | None:

@@ -82,10 +82,19 @@ class RoutedRail:
         amount: Money,
         payment_id: PaymentId,
         upi_address: str,
+        expires_in_minutes: int,
         idempotency_key: IdempotencyKey,
     ) -> RailCharge:
         rail = self._for_token(rail_token)
-        return rail.collect(tenant_id, rail_token, amount, payment_id, upi_address, idempotency_key)
+        return rail.collect(
+            tenant_id,
+            rail_token,
+            amount,
+            payment_id,
+            upi_address,
+            expires_in_minutes,
+            idempotency_key,
+        )
 
     def get_charge(self, tenant_id: TenantId, payment_id: PaymentId) -> RailCharge | None:
         rail = self._for_payment(tenant_id, payment_id)
