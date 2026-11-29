@@ -6,14 +6,17 @@ rail asks the Payer to approve, and approving captures the Payment. A decline fa
 Voids the Decision, and so does no approval by the end of the Payment window. The address
 goes to the rail and is kept only masked."""
 
+from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from adapters.memory.rail import MockRail
 from core.domain.payments import PaymentId
 from core.domain.rails import RailToken
+from core.ports import RailCharge, RailUnavailable
 from core.reconcile import sweep
 from core.upi_window import run_upi_window_step
 from tests.api.conftest import Api
@@ -186,3 +189,55 @@ def test_a_card_payment_has_nothing_for_the_payer_to_approve(api: Api, tmp_path:
     payment = card.pay(card.allow()["decision_id"]).json()
 
     assert_problem(collect(card, payment, "asha.k@okbank"), 409, "NOT_UPI_PAYMENT")
+
+
+class LosesCollect(MockRail):
+    """A rail whose collect times out: before it reached the rail, or just after."""
+
+    def __init__(self, *, reached: bool) -> None:
+        super().__init__()
+        self._reached = reached
+        self.during: Callable[[], None] = lambda: None
+
+    def collect(self, *args: Any) -> RailCharge:
+        self.during()
+        if self._reached:
+            super().collect(*args)
+        raise RailUnavailable("mock collect timed out")
+
+
+def lossy(api: Api, packs: Path, *, reached: bool) -> tuple[Payments, LosesCollect]:
+    rail = LosesCollect(reached=reached)
+    api.rail = rail
+    api.use_packs(phase_1_packs(packs))
+    return Payments(api, rail_token=UPI_TOKEN), rail
+
+
+def test_replaying_the_payment_never_charges_without_the_payer(api: Api, tmp_path: Path) -> None:
+    upi, _ = lossy(api, tmp_path, reached=False)
+    decision_id = upi.allow()["decision_id"]
+    payment = upi.pay(decision_id, key="pay-once").json()
+    assert collect(upi, payment, "asha.k@okbank").status_code == 202
+
+    upi.pay(decision_id, key="pay-once")
+
+    assert upi.charges(payment["payment_id"]) == 0
+
+
+def test_the_sweep_leaves_a_collect_in_flight_alone(api: Api, tmp_path: Path) -> None:
+    upi, rail = lossy(api, tmp_path, reached=True)
+    payment = paid(upi)
+    api.clock.advance(timedelta(minutes=10))  # the Payer took a while
+
+    def sweep_now() -> None:
+        sweep(api.store, rail, api.clock, timedelta(minutes=5))
+
+    rail.during = sweep_now
+
+    sent = collect(upi, payment, "asha.k@okbank").json()
+
+    assert sent["status"] == "scheduled"
+    api.clock.advance(timedelta(minutes=6))  # the lost answer is found by Payment id
+    rail.settle(upi.tenant_id(), PaymentId(payment["payment_id"]))
+    sweep_now()
+    assert upi.payment(payment["payment_id"]).json()["status"] == "captured"

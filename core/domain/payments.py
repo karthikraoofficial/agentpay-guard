@@ -81,6 +81,12 @@ class Payment(BaseModel):
         )
 
     @property
+    def rail_asked_at(self) -> datetime:
+        """When the rail was asked to charge. On one-time UPI that is the Payer's collect,
+        which can be long after the Payment was made; nothing else updates it unanswered."""
+        return self.updated_at if self.instrument_kind == "upi_once" else self.created_at
+
+    @property
     def rail_answered(self) -> bool:
         """Whether the rail has ever answered for this Payment's charge."""
         return self.rail_payment_id is not None or self.debit_after is not None

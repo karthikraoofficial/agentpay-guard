@@ -15,4 +15,5 @@ We considered putting the masked address on the Rail token, as PRD #298 first sa
 - **A one-time UPI Decision can't be paid without the Payer.** Agents and Tenants should expect UPI Payments to fail with `UPI_NOT_APPROVED` when the Payer doesn't answer in time.
 - **The `PaymentRail` port gains `collect`.** Razorpay's S2S UPI collect (#303) implements it; until then it refuses.
 - **`approve_by` is fixed when the Payment is made.** A Demo control that ends a Payment window early doesn't move it.
+- **Only `upi-collect` ever asks the rail to charge.** A replay of `POST /v1/payments` never does, even when a collect's answer was lost, and the sweep counts its age from the collect, so it can't fail a Payment whose collect is in flight.
 - **A collect whose answer was lost** leaves the Payment scheduled with its masked address, and the reconciliation sweep asks the rail about it by Payment id, as for a card.

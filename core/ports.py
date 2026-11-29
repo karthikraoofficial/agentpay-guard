@@ -599,7 +599,8 @@ class TenantDirectory(Protocol):
         """Payments still scheduled that were made before `created_before` and are not in
         a Pre-debit notice period at `now`, in every Tenant, oldest first: what the
         reconciliation sweep asks the rail about. Only those on `rail`, if given. Never a
-        one-time UPI Payment still waiting for the Payer: nothing has reached the rail."""
+        one-time UPI Payment still waiting for the Payer: nothing has reached the rail. One
+        sent to the rail counts from the Payer's collect, not from when it was made."""
         ...
 
     def unapproved_payments(self, now: datetime) -> list[tuple[TenantId, PaymentId]]:
