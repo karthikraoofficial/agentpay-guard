@@ -23,7 +23,7 @@ import httpx
 from core.settings import Settings, get_settings
 from demo import engine
 from demo.playlist import Playlist, load_playlists
-from demo.scenario import Scenario, catalogue
+from demo.scenario import UPI_APPROVES, UPI_DECLINES, HumanStep, Scenario, catalogue
 
 
 def main(argv: Sequence[str] | None = None, settings: Settings | None = None) -> int:
@@ -207,6 +207,15 @@ async def run_scenario(
             except engine.StepFailed as failed:
                 say(f"Failed at '{failed.step}': {failed.detail}")
                 return 1
+        if card.upi and card.waiting:
+            # No phone frame in a terminal: Asha answers with the test address at once.
+            address = _upi_answer(scenario, card.step)
+            say(f"  - Asha answers on UPI with the test address {address}")
+            try:
+                card = await run.next(upi_address=address)
+            except engine.StepFailed as failed:
+                say(f"Failed at '{failed.step}': {failed.detail}")
+                return 1
         if card.waiting:
             waits += 1
             if waits > patience:
@@ -224,6 +233,13 @@ async def run_scenario(
         return 1
     say(f"As expected. What to notice: {scenario.what_to_notice}")
     return 0
+
+
+def _upi_answer(scenario: Scenario, step: int) -> str:
+    """The test address for a one-time UPI Payer step: approved, or declined."""
+    payer = scenario.steps[step - 1]
+    declines = isinstance(payer, HumanStep) and payer.action == "decline_upi"
+    return UPI_DECLINES if declines else UPI_APPROVES
 
 
 async def run_playlist(

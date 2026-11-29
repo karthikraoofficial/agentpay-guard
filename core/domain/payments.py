@@ -4,15 +4,15 @@ A Payment is always for exactly its Decision's amount, there is at most one per 
 (ADR-0014), and its status only moves forward: scheduled, then captured or failed."""
 
 from datetime import datetime
-from typing import Literal, NewType, Self
+from typing import Annotated, Literal, NewType, Self, cast
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict
+from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints
 
 from core.domain.decisions import DecisionId
 from core.domain.mandates import MandateId, MandateStatus
 from core.domain.money import Money
 from core.domain.parties import TenantId
-from core.domain.rails import RailName, RailToken
+from core.domain.rails import InstrumentKind, RailName, RailToken
 
 PaymentId = NewType("PaymentId", str)
 PaymentStatus = Literal["scheduled", "captured", "failed"]
@@ -63,8 +63,22 @@ class Payment(BaseModel):
     # When the Pre-debit notice period ends and the card may be debited (ADR-0017). None
     # until the rail says, and on a rail that debits at once.
     debit_after: AwareDatetime | None = None
+    instrument_kind: InstrumentKind = "card"
+    # One-time UPI only (ADR-0034): the end of the Payment window, by which the Payer must
+    # have approved at the rail, and the UPI address the Payer gave, masked.
+    approve_by: AwareDatetime | None = None
+    upi_address: str | None = None
     created_at: AwareDatetime
     updated_at: AwareDatetime
+
+    @property
+    def awaits_payer(self) -> bool:
+        """A one-time UPI Payment the Payer hasn't yet given a UPI address for."""
+        return (
+            self.instrument_kind == "upi_once"
+            and self.status == "scheduled"
+            and self.upi_address is None
+        )
 
     @property
     def rail_answered(self) -> bool:
@@ -144,6 +158,52 @@ def debit_refusal(*, mandate_status: MandateStatus, agent_disabled: bool) -> Pay
     if agent_disabled:
         return "AGENT_DISABLED"
     return None
+
+
+# Why the Payer's UPI address can't be sent to the rail for a Payment (ADR-0034).
+CollectRefusal = Literal[
+    "NOT_UPI_PAYMENT",
+    "PAYMENT_NOT_AWAITING_PAYER",
+    "PAYMENT_WINDOW_CLOSED",
+    "MANDATE_REVOKED",
+    "MANDATE_EXPIRED",
+    "MANDATE_NOT_YET_VALID",
+    "AGENT_DISABLED",
+]
+
+# A UPI address (VPA): a handle, `@`, and the payment provider's name.
+_UPI_ADDRESS = r"^[A-Za-z0-9._\-]{2,64}@[A-Za-z][A-Za-z0-9]{1,63}$"
+
+
+class UpiCollect(BaseModel):
+    """The body of POST /v1/payments/{id}/upi-collect: the address the Payer typed. It
+    goes to the rail for this request only; only its masked form is kept."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    upi_address: Annotated[str, StringConstraints(pattern=_UPI_ADDRESS)]
+
+
+def mask_upi_address(address: str) -> str:
+    """`asha.k@okbank` -> `as•••@okbank`: enough for the Payer to recognise it."""
+    handle, provider = address.split("@", 1)
+    return f"{handle[:2]}•••@{provider}"
+
+
+def collect_refusal(
+    payment: Payment, *, mandate_status: MandateStatus, agent_disabled: bool, now: datetime
+) -> CollectRefusal | None:
+    """Why the Payer's UPI address can't go to the rail for `payment` now, or None if it
+    can: a one-time UPI Payment still waiting for the Payer, within its Payment window,
+    whose Mandate and Agent still allow it."""
+    if payment.instrument_kind != "upi_once":
+        return "NOT_UPI_PAYMENT"
+    if not payment.awaits_payer:
+        return "PAYMENT_NOT_AWAITING_PAYER"
+    if payment.approve_by is None or now >= payment.approve_by:
+        return "PAYMENT_WINDOW_CLOSED"
+    stop = debit_refusal(mandate_status=mandate_status, agent_disabled=agent_disabled)
+    return None if stop is None else cast(CollectRefusal, stop)
 
 
 SettledStatus = Literal["captured", "failed"]

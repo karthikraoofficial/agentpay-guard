@@ -47,6 +47,7 @@ from core.reconcile import SweepResult, SweepStore, sweep
 from core.relay import relay_once
 from core.settings import Settings, get_settings
 from core.tenant_webhooks import TenantWebhooks
+from core.upi_window import run_upi_window_step
 from workflows.activities import ConsentActivities, DisputeActivities
 from workflows.client import TemporalWorkflow
 from workflows.consent import StepUpConsent
@@ -183,6 +184,14 @@ async def sweep_forever(
     demo_tenant = None if demo is None else TenantId(demo)  # Demo controls, ADR-0032
     while True:
         result = SweepResult(checked=0, errors=0)
+        # One-time UPI Payments the Payer never approved: no rail is asked (ADR-0034).
+        window = await asyncio.to_thread(run_upi_window_step, store, clock)
+        if window.checked:
+            log.info(
+                "UPI window step checked %d Payment(s), %d error(s)",
+                window.checked,
+                window.errors,
+            )
         for name, rail in rails.items():
             debits = await asyncio.to_thread(run_debit_step, store, rail, clock, demo_tenant, name)
             if debits.checked:

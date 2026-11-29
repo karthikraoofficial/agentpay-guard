@@ -3,7 +3,8 @@
 - `POST /runs` `{"scenario": "A1"}`: start a run (201). The answer holds an unguessable
   run id and the number of steps. Each run grants its own Payer, Agent and Mandate.
 - `POST /runs/{run_id}/next` `{"step": n, "press": false}`: run step n and return its Card.
-  A fast-forward step waits until `press` is true (ADR-0032). Asking again
+  A fast-forward step waits until `press` is true (ADR-0032), and a one-time UPI Payer
+  step until `upi_address` carries the address the visitor typed (ADR-0034). Asking again
   for the step just run returns its Card without running it twice; a step that failed
   runs again with the same idempotency key. A waiting Card means: ask for the same step
   again later.
@@ -68,6 +69,9 @@ class NextBody(BaseModel):
     step: int | None = Field(default=None, ge=0)
     # The visitor pressed the fast-forward this step is waiting on (ADR-0032).
     press: bool = False
+    # The UPI address the visitor typed as Asha, for a one-time UPI Payer step (ADR-0034).
+    # Passed to the API, which keeps it masked; never logged or kept here.
+    upi_address: str | None = Field(default=None, max_length=200)
 
 
 class Started(BaseModel):
@@ -204,7 +208,9 @@ def create_app(
             return _problem(404, "RUN_NOT_FOUND", "No such run: it may have expired.")
         async with live.lock:
             try:
-                card = await live.run.next(body.step, press=body.press)
+                card = await live.run.next(
+                    body.step, press=body.press, upi_address=body.upi_address
+                )
             except WrongStep as wrong:
                 return _problem(409, "WRONG_STEP", str(wrong))
             except StepFailed as failed:

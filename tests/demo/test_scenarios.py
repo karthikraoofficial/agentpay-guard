@@ -86,6 +86,27 @@ async def test_the_cli_prints_a_scenario_as_it_plays(api: Api, keys: tuple[str, 
     assert keys[0] not in text and keys[1] not in text
 
 
+async def test_the_cli_answers_a_upi_step_with_the_test_address(
+    api: Api, keys: tuple[str, str]
+) -> None:
+    """No phone frame in a terminal: a visitor's UPI Payer step is answered at once."""
+    out: list[str] = []
+    operator = Operator(api, [])
+    async with clients(api, keys) as (agent, tenant):
+        code = await run_scenario(
+            catalogue()["F10"],
+            agent=agent,
+            tenant=tenant,
+            say=out.append,
+            wait=operator.wait,
+            now=api.clock.now,
+            patience=20,
+        )
+
+    assert code == 0
+    assert "Asha answers on UPI with the test address asha@okdemo" in "\n".join(out)
+
+
 def test_the_cli_refuses_an_unknown_scenario(capsys: pytest.CaptureFixture[str]) -> None:
     keys = {"demo_agent_key": "apg_test_a", "demo_tenant_key": "apg_test_b"}
 

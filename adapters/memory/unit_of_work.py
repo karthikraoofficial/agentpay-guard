@@ -580,7 +580,17 @@ class InMemoryUnitOfWork:
             if p.status == "scheduled"
             and p.created_at < created_before
             and (p.debit_after is None or p.debit_after <= now)
+            and not p.awaits_payer
             and rail in (None, p.rail)
+        ]
+        return [(tenant_id, payment_id) for _, tenant_id, payment_id in sorted(due)]
+
+    def unapproved_payments(self, now: datetime) -> list[tuple[TenantId, PaymentId]]:
+        due = [
+            (p.approve_by, tenant_id, p.payment_id)
+            for tenant_id, data in list(self._tenants.items())
+            for p in data.payments.values()
+            if p.awaits_payer and p.approve_by is not None and p.approve_by <= now
         ]
         return [(tenant_id, payment_id) for _, tenant_id, payment_id in sorted(due)]
 

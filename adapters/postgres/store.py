@@ -515,6 +515,7 @@ class PostgresTransaction:
                 rail_payment_id=row["rail_payment_id"],
                 failure_code=row["failure_code"],
                 debit_after=row["debit_after"],
+                upi_address=row["upi_address"],
                 updated_at=row["updated_at"],
             )
         ).rowcount
@@ -539,6 +540,9 @@ class PostgresTransaction:
             rail_payment_id=row["rail_payment_id"],
             failure_code=row["failure_code"],
             debit_after=row["debit_after"],
+            instrument_kind=row["instrument_kind"],
+            approve_by=row["approve_by"],
+            upi_address=row["upi_address"],
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )
@@ -1000,11 +1004,29 @@ class PostgresStore:
                 p.status == "scheduled",
                 p.created_at < created_before,
                 or_(p.debit_after.is_(None), p.debit_after <= now),
+                # Not a one-time UPI Payment still waiting for the Payer.
+                or_(p.instrument_kind != "upi_once", p.upi_address.is_not(None)),
             )
             .order_by(p.created_at, p.payment_id)
         )
         if rail is not None:
             query = query.where(p.rail == rail)
+        with self._engine.connect() as conn:
+            rows = conn.execute(query).all()
+        return [(TenantId(t), PaymentId(i)) for t, i in rows]
+
+    def unapproved_payments(self, now: datetime) -> list[tuple[TenantId, PaymentId]]:
+        p = payments.c
+        query = (
+            select(p.tenant_id, p.payment_id)
+            .where(
+                p.status == "scheduled",
+                p.instrument_kind == "upi_once",
+                p.upi_address.is_(None),
+                p.approve_by <= now,
+            )
+            .order_by(p.approve_by, p.payment_id)
+        )
         with self._engine.connect() as conn:
             rows = conn.execute(query).all()
         return [(TenantId(t), PaymentId(i)) for t, i in rows]
@@ -1304,6 +1326,9 @@ def _mandate_row(m: Mandate) -> dict[str, object]:
         "rail_customer_ref": m.rail_token.customer_ref if m.rail_token else None,
         "rail_token_ref": m.rail_token.token_ref if m.rail_token else None,
         "rail_display": m.rail_token.display if m.rail_token else None,
+        "rail_instrument_kind": (
+            "upi_once" if m.rail_token and m.rail_token.instrument_kind == "upi_once" else None
+        ),
     }
 
 
@@ -1336,6 +1361,7 @@ def _mandate(row: RowMapping) -> Mandate:
             customer_ref=row["rail_customer_ref"],
             token_ref=row["rail_token_ref"],
             display=row["rail_display"],
+            instrument_kind=row["rail_instrument_kind"] or "card",
         ),
     )
 
@@ -1375,6 +1401,9 @@ def _payment_row(payment: Payment) -> dict[str, object]:
         "rail_payment_id": payment.rail_payment_id,
         "failure_code": payment.failure_code,
         "debit_after": payment.debit_after,
+        "instrument_kind": payment.instrument_kind,
+        "approve_by": payment.approve_by,
+        "upi_address": payment.upi_address,
         "created_at": payment.created_at,
         "updated_at": payment.updated_at,
     }

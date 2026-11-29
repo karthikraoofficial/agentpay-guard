@@ -9,6 +9,8 @@ import {
   demoStatus,
   nextStep,
   startRun,
+  UPI_APPROVES,
+  UPI_DECLINES,
   verifyRun,
   type Card,
   type ConsentStatus,
@@ -181,7 +183,7 @@ function Studio() {
 
   // One turn: start the run if needed, then run the next step, polling while it waits.
   // Returns false when the run can't go on (finished, failed or left).
-  async function turn(gen: number, press = false): Promise<boolean> {
+  async function turn(gen: number, press = false, upiAddress: string | null = null): Promise<boolean> {
     const r = current.current;
     if (!r || r.busy || gen !== generation.current) return false;
     if (r.cards.at(-1)?.finished) return false;
@@ -197,8 +199,8 @@ function Studio() {
       update(gen, { runId, steps: started.data.steps });
     }
     for (let polls = 0; ; polls += 1) {
-      // Only the first ask carries the press; a retry of this loop just reads.
-      const answer = await nextStep(runId, r.next, press && polls === 0);
+      // Only the first ask carries the press or the address; a retry of this loop just reads.
+      const answer = await nextStep(runId, r.next, press && polls === 0, polls === 0 ? upiAddress : null);
       if (gen !== generation.current) return false;
       if (!answer.ok) {
         update(gen, { busy: false, waiting: null, failure: answer.failure, playing: false });
@@ -213,9 +215,11 @@ function Studio() {
         if (card.finished) update(gen, { playing: false });
         return !card.finished;
       }
-      if (card.fast_forward) {
-        // The visitor's turn: Play stops here until they press the button, then carries on.
+      if (card.fast_forward || card.upi) {
+        // The visitor's turn: Play stops here until they press the button (or, on UPI,
+        // approve or decline on Asha's phone), then carries on.
         update(gen, { busy: false, waiting: card, playing: false, resume: r.playing });
+        if (card.upi && window.matchMedia("(max-width: 767px)").matches) setPane("phone");
         return false;
       }
       update(gen, { waiting: card });
@@ -261,13 +265,22 @@ function Studio() {
     if (resume && ok && gen === generation.current) void play();
   }
 
+  // Asha answers a one-time UPI step on her phone. If it stopped Play, Play carries on.
+  async function answerUpi(address: string) {
+    const gen = generation.current;
+    const resume = current.current?.resume ?? false;
+    const ok = await turn(gen, false, address);
+    if (resume && ok && gen === generation.current) void play();
+  }
+
   if (run === null) return <Picker onChoose={(s) => choose(s)} onPlaylist={startPlaylist} />;
   const upNext = run.playlist ? playlistScenarios(run.playlist.playlist)[run.playlist.index + 1] : undefined;
 
   const finished = run.cards.at(-1)?.finished ?? false;
   const decision = [...run.cards].reverse().find((c) => c.decision)?.decision ?? null;
   // The latest Payer step: still waiting on Asha, or answered.
-  const asking = [...run.cards, ...(run.waiting ? [run.waiting] : [])].reverse().find((c) => c.link) ?? null;
+  const asking =
+    [...run.cards, ...(run.waiting ? [run.waiting] : [])].reverse().find((c) => c.link || c.upi) ?? null;
 
   return (
     <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 px-4 py-6">
@@ -363,7 +376,7 @@ function Studio() {
         </section>
         <section className={`${pane === "phone" ? "" : "hidden"} min-w-0 md:block`} aria-label="Phone">
           <h2 className="mb-2 text-sm font-semibold text-neutral-500">Asha&apos;s phone</h2>
-          <Phone card={asking} />
+          <Phone card={asking} busy={run.busy} onUpi={(address) => void answerUpi(address)} />
         </section>
         <section className={`${pane === "inspector" ? "" : "hidden"} min-w-0 md:block`} aria-label="Guard inspector">
           <h2 className="mb-2 text-sm font-semibold text-neutral-500">Guard inspector</h2>
@@ -806,13 +819,26 @@ function Refused({ code }: { code: string }) {
 }
 
 // Asha's phone. While she must answer, it is the real consent screen on the run's Consent
-// link (the token is in the #fragment, ADR-0008); afterwards, her answer.
-function Phone({ card }: { card: Card | null }) {
+// link (the token is in the #fragment, ADR-0008); afterwards, her answer. On one-time UPI
+// it is her UPI app asking her to approve the Payment (ADR-0034).
+function Phone({
+  card,
+  busy,
+  onUpi,
+}: {
+  card: Card | null;
+  busy: boolean;
+  onUpi: (address: string) => void;
+}) {
   const asking = card?.waiting && card.link;
   return (
     <div className="mx-auto flex aspect-[9/16] w-full max-w-[300px] flex-col overflow-hidden rounded-[2rem] border-4 border-neutral-800 p-2 dark:border-neutral-300">
       <div className="mx-auto mb-2 h-1.5 w-16 shrink-0 rounded-full bg-neutral-300 dark:bg-neutral-700" />
-      {asking ? (
+      {card?.upi && card.waiting ? (
+        <UpiPrompt busy={busy} onAnswer={onUpi} />
+      ) : card?.upi && card.call ? (
+        <UpiAnswer payment={card.call.response} />
+      ) : asking ? (
         <iframe
           key={card.link}
           src={card.link!}
@@ -825,6 +851,65 @@ function Phone({ card }: { card: Card | null }) {
         </div>
       ) : (
         <p className="m-auto text-center text-sm text-neutral-500">Nothing on the phone yet.</p>
+      )}
+    </div>
+  );
+}
+
+// Asha's UPI app asks her to approve the Agent's Payment. The address she types goes to
+// the rail through the Demo runner; only its masked form is kept.
+function UpiPrompt({ busy, onAnswer }: { busy: boolean; onAnswer: (address: string) => void }) {
+  const [address, setAddress] = useState(UPI_APPROVES);
+  const valid = /^[A-Za-z0-9._-]{2,64}@[A-Za-z][A-Za-z0-9]{1,63}$/.test(address);
+  return (
+    <form
+      className="m-auto flex w-full flex-col gap-3 p-2 text-sm"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (valid) onAnswer(address);
+      }}
+    >
+      <p className="text-center font-semibold">Approve this UPI payment?</p>
+      <label className="flex flex-col gap-1">
+        <span className="text-neutral-600 dark:text-neutral-400">Your UPI address</span>
+        <input
+          value={address}
+          onChange={(e) => setAddress(e.target.value.trim())}
+          autoComplete="off"
+          spellCheck={false}
+          className="rounded-md border border-neutral-300 bg-transparent px-2 py-1.5 dark:border-neutral-700"
+        />
+      </label>
+      <button
+        type="submit"
+        disabled={busy || !valid}
+        className="rounded-md bg-emerald-700 px-3 py-1.5 text-white disabled:opacity-40"
+      >
+        Approve
+      </button>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => onAnswer(UPI_DECLINES)}
+        className="rounded-md border border-neutral-300 px-3 py-1.5 disabled:opacity-40 dark:border-neutral-700"
+      >
+        Decline
+      </button>
+      <p className="text-xs text-neutral-500">
+        Simulated rail: any address approves, and Decline sends {UPI_DECLINES}, which the rail declines.
+      </p>
+    </form>
+  );
+}
+
+function UpiAnswer({ payment }: { payment: Json }) {
+  const failed = payment.status === "failed";
+  return (
+    <div className="m-auto flex flex-col gap-2 p-2 text-center text-sm">
+      <p className="font-semibold">{failed ? "Declined" : "Approved"}</p>
+      {typeof payment.upi_address === "string" && <p>From {payment.upi_address}</p>}
+      {typeof payment.rail_payment_id === "string" && (
+        <p className="break-all text-xs text-neutral-500">{payment.rail_payment_id}</p>
       )}
     </div>
   );

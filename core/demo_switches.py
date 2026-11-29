@@ -111,6 +111,24 @@ class SwitchedRail:
             return _declined(payment_id, amount)
         return self._inner.debit(tenant_id, rail_token, amount, payment_id, idempotency_key)
 
+    def collect(
+        self,
+        tenant_id: TenantId,
+        rail_token: RailToken,
+        amount: Money,
+        payment_id: PaymentId,
+        upi_address: str,
+        idempotency_key: IdempotencyKey,
+    ) -> RailCharge:
+        self._check_up(tenant_id)
+        if self._inner.get_charge(tenant_id, payment_id) is None and self._on(
+            tenant_id, "rail_declining", payment_id
+        ):
+            return _declined(payment_id, amount)
+        return self._inner.collect(
+            tenant_id, rail_token, amount, payment_id, upi_address, idempotency_key
+        )
+
     def get_charge(self, tenant_id: TenantId, payment_id: PaymentId) -> RailCharge | None:
         self._check_up(tenant_id)
         return self._inner.get_charge(tenant_id, payment_id)

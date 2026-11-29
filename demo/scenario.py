@@ -69,7 +69,12 @@ MockCard = Literal[
     "token_mock_refused",
     "token_mock_times_out",
     "token_mock_notice_fails",
+    # One-time UPI (#302, ADR-0034): Asha approves each Payment at the rail, in a
+    # `approve_upi` or `decline_upi` Payer step.
+    "token_mock_upi",
 ]
+# The mock rail's one-time UPI test token: the Mandate's Rail token is then `upi_once`.
+ONE_TIME_UPI = "token_mock_upi"
 Playlist = Literal["pitch", "payments-pm", "risk-compliance", "engineering", "disputes"]
 
 
@@ -216,10 +221,17 @@ class HumanStep(_Model):
 
     The run mints the link. When a visitor plays Asha, the step waits until she has
     answered on the consent screen; in CI the engine answers for her, sending each of
-    `taps` with one idempotency key, as a double tap on a slow connection would."""
+    `taps` with one idempotency key, as a double tap on a slow connection would.
+
+    On one-time UPI (`approve_upi`, `decline_upi`), Asha approves the last Payment at the
+    rail instead: she types her UPI address in the phone frame, and the run sends it with
+    POST /v1/payments/{payment_id}/upi-collect (ADR-0034). In CI the engine sends a test
+    address: one the mock rail approves, or `failure@mock`, which it declines."""
 
     actor: Literal["payer", "reviewer"]
-    action: Literal["approve", "decline", "ignore", "sign_off", "regenerate"]
+    action: Literal[
+        "approve", "decline", "ignore", "approve_upi", "decline_upi", "sign_off", "regenerate"
+    ]
     chat: list[ChatLine] = []
     taps: int = Field(default=1, ge=1, le=3)
 
@@ -232,7 +244,11 @@ class HumanStep(_Model):
 
 
 # What each person can do on their link: the consent screen, and the dispute viewer.
-PAYER_ACTIONS = frozenset({"approve", "decline", "ignore"})
+PAYER_ACTIONS = frozenset({"approve", "decline", "ignore", "approve_upi", "decline_upi"})
+UPI_ACTIONS = frozenset({"approve_upi", "decline_upi"})
+# The test addresses the engine sends for Asha in CI, and the phone frame offers.
+UPI_APPROVES = "asha@okdemo"
+UPI_DECLINES = "failure@mock"
 REVIEWER_ACTIONS = frozenset({"sign_off", "regenerate"})
 
 

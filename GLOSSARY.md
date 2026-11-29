@@ -143,8 +143,12 @@ _Avoid_: False positive, false decline
 ## Payments
 
 **Payment**:
-The money movement for one allowed Decision or approved step-up, for exactly its amount. A Decision has at most one Payment. A Payment is scheduled from the moment it is made, and becomes captured or failed when the rail reports back, or failed at once if the rail refuses it. On a rail with a Pre-debit notice, the card is debited only once the notice period ends, and a Payment whose Mandate was revoked, or whose Agent was disabled, by then fails instead, as does one whose Pre-debit notice failed.
+The money movement for one allowed Decision or approved step-up, for exactly its amount. A Decision has at most one Payment. A Payment is scheduled from the moment it is made, and becomes captured or failed when the rail reports back, or failed at once if the rail refuses it. On a rail with a Pre-debit notice, the card is debited only once the notice period ends, and a Payment whose Mandate was revoked, or whose Agent was disabled, by then fails instead, as does one whose Pre-debit notice failed. On one-time UPI, nothing reaches the rail until the Payer gives a UPI address and approves at the rail; a decline, or no approval by the end of the Payment window, fails it (ADR-0034).
 _Avoid_: Transaction, Agent payment request (that is only the ask)
+
+**Instrument kind**:
+How the Payer pays, named on the Rail token: a card, which an Agent's Payments debit unattended, or one-time UPI (`upi_once`), on which the Payer approves every Payment at the rail, giving a UPI address each time. The address goes to the rail for that Payment and is kept only masked, on the Payment, never on the Rail token (ADR-0034).
+_Avoid_: Payment method, instrument type
 
 **Pre-debit notice**:
 The rail's message to the Payer before a recurring debit, saying how much will be taken and when. On card recurring payments the debit can only follow 36 hours after it, so a Payment stays scheduled across that time.
@@ -187,7 +191,7 @@ A demo-only setting under which Reconciliation captures every debited mock Payme
 _Avoid_: Fake capture, auto-capture
 
 **Rail token**:
-The rail's reference to the Payer's payment instrument, bound to a Mandate when it is granted, shown only in masked form. Never the card number or UPI PIN. It names its rail, and each Payment goes to that rail, so one deployment can reach several (ADR-0033).
+The rail's reference to the Payer's payment instrument, bound to a Mandate when it is granted, shown only in masked form. Never the card number, UPI address or UPI PIN. It names its rail, and each Payment goes to that rail, so one deployment can reach several (ADR-0033), and its Instrument kind: a card unless it says one-time UPI.
 _Avoid_: Card, payment method, credentials
 
 ## Signals

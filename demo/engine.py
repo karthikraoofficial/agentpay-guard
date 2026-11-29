@@ -29,7 +29,11 @@ from pydantic import BaseModel
 from core.domain.decisions import Merchant
 from core.domain.money import Money
 from demo.scenario import (
+    ONE_TIME_UPI,
     REGISTER_AGENT,
+    UPI_ACTIONS,
+    UPI_APPROVES,
+    UPI_DECLINES,
     AgentStep,
     ChatLine,
     FastForward,
@@ -255,6 +259,9 @@ class Card(BaseModel):
     fast_forward: str | None = None
     # That control forces a failure (a switch) rather than ending a timer.
     switch: bool = False
+    # A one-time UPI Payer step (ADR-0034): the phone frame asks Asha for her UPI address
+    # while it waits, and shows the Payment once she has approved or declined.
+    upi: bool = False
     # The step is waiting on the worker or a person: ask for the same step again.
     waiting: bool = False
     finished: bool = False
@@ -263,6 +270,24 @@ class Card(BaseModel):
     webhooks: list[ReceivedEvent] | None = None
     # Set on the last Card: how the run differs from the Scenario's expected result.
     mismatches: list[str] = []
+
+
+def _rail_token(card: str) -> Json:
+    """The Mandate's mock Rail token: a test card, or one-time UPI (ADR-0034)."""
+    if card == ONE_TIME_UPI:
+        return {
+            "rail": "mock",
+            "customer_ref": _MOCK_CUSTOMER,
+            "token_ref": card,
+            "display": "UPI",
+            "instrument_kind": "upi_once",
+        }
+    return {
+        "rail": "mock",
+        "customer_ref": _MOCK_CUSTOMER,
+        "token_ref": card,
+        "display": "visa 1111",
+    }
 
 
 def _iso(at: datetime) -> str:
@@ -361,10 +386,13 @@ class Run:
         """The step's idempotency key: made once, reused on every retry of that step."""
         return self._keys.setdefault(index, f"demo-{uuid.uuid4().hex}")
 
-    async def next(self, step: int | None = None, *, press: bool = False) -> Card:
+    async def next(
+        self, step: int | None = None, *, press: bool = False, upi_address: str | None = None
+    ) -> Card:
         """Run one step. `step`, when given, is the step the caller means: the one just
         run (a retried request) gets its Card back without running anything again.
-        `press` is the visitor pressing a fast-forward this step is waiting on."""
+        `press` is the visitor pressing a fast-forward this step is waiting on;
+        `upi_address`, the address Asha typed for a one-time UPI Payer step."""
         if step is not None and self._last is not None and step == self._last.step:
             if not self._last.waiting:
                 return self._last
@@ -382,7 +410,7 @@ class Run:
             if isinstance(scenario_step, HumanStep) and scenario_step.actor == "reviewer":
                 card = await self._reviewer_step(index, scenario_step)
             elif isinstance(scenario_step, HumanStep):
-                card = await self._payer_step(index, scenario_step)
+                card = await self._payer_step(index, scenario_step, upi_address)
             elif isinstance(scenario_step, VisitorStep):
                 card = await self._fast_forward(index, scenario_step, press)
             elif isinstance(scenario_step, WebhookStep):
@@ -581,12 +609,7 @@ class Run:
                 "reference": "demo-consent",
                 "captured_at": _iso(agreed),
             },
-            "rail_token": {
-                "rail": "mock",
-                "customer_ref": _MOCK_CUSTOMER,
-                "token_ref": setup.card,
-                "display": "visa 1111",
-            },
+            "rail_token": _rail_token(setup.card),
         }
         mandate = await self._post(step, "/v1/mandates", mandate_body, f"{key}-mandate")
         self._note_ids(mandate)
@@ -833,7 +856,45 @@ class Run:
         self.consent = consent
         return f"GET {path}", consent
 
-    async def _payer_step(self, index: int, step: HumanStep) -> Card:
+    async def _upi_step(self, index: int, step: HumanStep, upi_address: str | None) -> Card:
+        """Asha approves the last Payment at the rail, on one-time UPI (ADR-0034): the run
+        sends the UPI address she typed. In CI the engine sends a test address. A visitor's
+        step waits until the phone frame sends hers; it is passed on, never kept."""
+        if self.people == "engine":
+            upi_address = UPI_APPROVES if step.action == "approve_upi" else UPI_DECLINES
+        if upi_address is None:
+            return Card(
+                step=index, actor="payer", chat=step.chat, call=None, upi=True, waiting=True
+            )
+        route = "POST /v1/payments/{payment_id}/upi-collect"
+        _, path = self._fill(route)
+        headers = {"Idempotency-Key": self._key(index)}
+        response = await self._send(
+            self._tenant, "Asha's approval", "POST", path, {"upi_address": upi_address}, headers
+        )
+        answer = _body(response)
+        if not response.is_success:
+            raise StepFailed("Asha's approval", _problem(response))
+        self._remember(answer)
+        return Card(
+            step=index,
+            actor="payer",
+            chat=step.chat,
+            # The request is shown masked, as the Payment keeps it.
+            call=Call(
+                kind="route",
+                name=route,
+                request={"upi_address": answer.get("upi_address")},
+                response=answer,
+            ),
+            upi=True,
+        )
+
+    async def _payer_step(
+        self, index: int, step: HumanStep, upi_address: str | None = None
+    ) -> Card:
+        if step.action in UPI_ACTIONS:
+            return await self._upi_step(index, step, upi_address)
         if step.action == "ignore":
             # Asha has her link but never opens it: the request stays pending.
             name, consent = await self._read_consent("Asha's phone")

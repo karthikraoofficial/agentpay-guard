@@ -29,6 +29,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validato
 from api.deps import (
     BreakerDep,
     ClockDep,
+    ConsentTenant,
     DecideTenant,
     IdemKey,
     ManageTenant,
@@ -54,9 +55,12 @@ from core.domain.payments import (
     PaymentCreate,
     PaymentId,
     PaymentStatus,
+    UpiCollect,
+    collect_refusal,
+    mask_upi_address,
     payment_refusal,
 )
-from core.domain.rails import RailName, RailToken
+from core.domain.rails import InstrumentKind, RailName, RailToken
 from core.domain.refunds import (
     REASON_MAX,
     Refund,
@@ -111,6 +115,11 @@ class PaymentOut(BaseModel):
     # When the card will be debited, after the Pre-debit notice (ADR-0017). Absent from
     # replays of Payments made before it existed.
     debit_after: AwareDatetime | None = None
+    # One-time UPI (ADR-0034): when the Payer must have approved by, and the UPI address
+    # they gave, masked. Absent from replays of Payments made before UPI existed.
+    instrument_kind: InstrumentKind = "card"
+    approve_by: AwareDatetime | None = None
+    upi_address: str | None = None
     created_at: AwareDatetime
     updated_at: AwareDatetime
     # Its Refunds, oldest first, and the total of the processed ones. Absent from replays
@@ -164,15 +173,16 @@ def create_payment(
             raise RuntimeError(f"Mandate {decision.mandate_id} vanished")
         agent = tx.get_agent(decision.agent_id)
         consent = tx.get_consent_request(decision.decision_id)
+        until = payable_until(
+            tx,
+            decision,
+            consent,
+            pack,
+            settings.policy_packs_dir,
+            demo_tenant=demo_tenant(settings),
+        )
         refusal = payment_refusal(
-            payable_until=payable_until(
-                tx,
-                decision,
-                consent,
-                pack,
-                settings.policy_packs_dir,
-                demo_tenant=demo_tenant(settings),
-            ),
+            payable_until=until,
             already_paid=tx.get_payment_for_decision(decision.decision_id) is not None,
             mandate_status=mandate.status(now),
             agent_disabled=agent is None or agent.status == "disabled",
@@ -188,7 +198,9 @@ def create_payment(
             raise ApiError(409, refusal, _REFUSAL_TEXT[refusal])
         if mandate.rail_token is None:  # payment_refusal refuses this; keeps mypy sure
             raise RuntimeError("a payable Mandate has a Rail token")
-        _fail_fast(breaker, clock)  # last, so only a request that would reach the rail tries
+        upi = mandate.rail_token.instrument_kind == "upi_once"
+        if not upi:
+            _fail_fast(breaker, clock)  # last, so only a request that would reach the rail tries
         payment = Payment(
             payment_id=PaymentId(new_id("pmt")),
             tenant_id=tenant,
@@ -197,6 +209,9 @@ def create_payment(
             amount=decision.amount,
             rail=mandate.rail_token.rail,
             status="scheduled",
+            instrument_kind=mandate.rail_token.instrument_kind,
+            # On one-time UPI the Payer approves at the rail within the window (ADR-0034).
+            approve_by=until if upi else None,
             created_at=now,
             updated_at=now,
         )
@@ -208,6 +223,8 @@ def create_payment(
     with telemetry.start_span("payment", {"tenant_id": tenant}) as span:
         with store.transaction(tenant) as tx:
             first = run_idempotent(tx, key, fingerprint, clock, write)
+        if made and made[0][0].awaits_payer:
+            return first  # nothing reaches the rail until the Payer gives a UPI address
         if made:
             payment, rail_token = made[0]
         elif (
@@ -219,6 +236,85 @@ def create_payment(
         else:
             return first
         return _charge(store, clock, rail, breaker, tenant, payment, rail_token, key, fingerprint)
+
+
+@router.post("/{payment_id}/upi-collect", status_code=202, response_model=PaymentOut)
+def collect_upi(
+    request: Request,
+    payment_id: str,
+    body: UpiCollect,
+    tenant: ConsentTenant,
+    store: StoreDep,
+    clock: ClockDep,
+    rail: RailDep,
+    breaker: BreakerDep,
+    key: IdemKey,
+) -> Response:
+    """The Payer's app sends the UPI address the Payer typed, and the rail asks the Payer
+    to approve the Payment (ADR-0034). The address goes to the rail and is kept only
+    masked. Like an approval, it takes a `consent` key: the Payer acts, not the Agent."""
+    fingerprint = request_hash(request, body)
+    made: list[tuple[Payment, RailToken]] = []
+
+    def write(read_at: datetime) -> tuple[int, PaymentOut]:
+        now = decision_time(read_at)
+        found = tx.get_payment(PaymentId(payment_id))
+        if found is None:
+            raise ApiError(404, "PAYMENT_NOT_FOUND", f"No Payment {payment_id}.")
+        # Mandate before Payment, as rail reports and refunds take them, so all queue.
+        mandate = tx.lock_mandate(found.mandate_id)
+        payment = tx.lock_payment(found.payment_id)
+        decision = tx.get_decision(found.decision_id)
+        if mandate is None or payment is None or decision is None:
+            raise RuntimeError(f"Payment {payment_id} lost its Mandate or Decision")
+        agent = tx.get_agent(decision.agent_id)
+        refusal = collect_refusal(
+            payment,
+            mandate_status=mandate.status(now),
+            agent_disabled=agent is None or agent.status == "disabled",
+            now=now,
+        )
+        if refusal is not None:
+            log.info("UPI collect refused %s: Payment %s, Tenant %s", refusal, payment_id, tenant)
+            raise ApiError(409, refusal, _COLLECT_REFUSAL_TEXT[refusal])
+        if mandate.rail_token is None:
+            raise RuntimeError(f"UPI Payment {payment_id} has no Rail token")
+        _fail_fast(breaker, clock)  # last, so only a request that would reach the rail tries
+        sent = payment.model_copy(
+            update={"upi_address": mask_upi_address(body.upi_address), "updated_at": now}
+        )
+        tx.update_payment(sent)
+        made.append((sent, mandate.rail_token))
+        return 202, _out(sent)
+
+    with store.transaction(tenant) as tx:
+        first = run_idempotent(tx, key, fingerprint, clock, write)
+    if not made:
+        return first
+    payment, rail_token = made[0]
+    try:
+        charge = rail.collect(
+            tenant, rail_token, payment.amount, payment.payment_id, body.upi_address, key
+        )
+    except RailUnavailable:
+        # Unclear: the Payer may have been asked. The Payment stays scheduled, and the
+        # reconciliation sweep asks the rail by Payment id.
+        log.warning("rail unavailable for UPI collect, Payment %s, Tenant %s", payment_id, tenant)
+        charge = None
+    _heard(breaker, clock, unknown=charge is None)
+    with store.transaction(tenant) as tx:
+        current = apply_charge(tx, payment.payment_id, charge, decision_time(clock.now()))
+        content = _out(current).model_dump_json().encode("utf-8")
+        tx.save_idempotency_record(
+            IdempotencyRecord(
+                key=key,
+                request_hash=fingerprint,
+                status_code=202,
+                body=content,
+                created_at=payment.updated_at,
+            )
+        )
+    return Response(content=content, status_code=202, media_type="application/json")
 
 
 def _unanswered(
@@ -243,8 +339,8 @@ def _unanswered(
         mandate = tx.get_mandate(shown.mandate_id)
     if payment is None or mandate is None or mandate.rail_token is None:
         raise RuntimeError(f"Payment {shown.payment_id} lost its Mandate or Rail token")
-    if payment.status != "scheduled" or payment.rail_answered:
-        return None  # answered since the response was kept
+    if payment.status != "scheduled" or payment.rail_answered or payment.awaits_payer:
+        return None  # answered since the response was kept, or waiting for the Payer
     retry_until = payment.created_at + timedelta(seconds=settings.reconcile_after_seconds / 2)
     if not payment.created_at + rail.lookup_lag <= clock.now() < retry_until:
         return None
@@ -414,6 +510,16 @@ _REFUND_REFUSAL_TEXT = {
     "PAYMENT_DISPUTED": "This Payment has a Dispute; a refund now could pay the Payer twice.",
     "REFUND_WINDOW_CLOSED": "The Refund window for this Payment has closed.",
     "REFUND_EXCEEDS_CAPTURED": "That would refund more than was captured on this Payment.",
+}
+
+_COLLECT_REFUSAL_TEXT = {
+    "NOT_UPI_PAYMENT": "This Payment isn't one-time UPI: the Payer has nothing to approve.",
+    "PAYMENT_NOT_AWAITING_PAYER": "The Payer has already been asked about this Payment.",
+    "PAYMENT_WINDOW_CLOSED": "The Payment window for this Decision has closed.",
+    "MANDATE_REVOKED": "The Mandate was revoked.",
+    "MANDATE_EXPIRED": "The Mandate has expired.",
+    "MANDATE_NOT_YET_VALID": "The Mandate is not valid yet.",
+    "AGENT_DISABLED": "The Agent is disabled.",
 }
 
 _REFUSAL_TEXT = {
