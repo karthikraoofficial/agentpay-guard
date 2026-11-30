@@ -178,7 +178,12 @@ async def test_status_reports_a_rail_outage_and_is_briefly_cached(
         clock.at += 6
         during = (await client.get("/status")).json()
 
-    assert before == {"rail_outage": False, "outage_ends_at": None, "real_card": False}
+    assert before == {
+        "rail_outage": False,
+        "outage_ends_at": None,
+        "real_card": False,
+        "real_upi": False,
+    }
     assert cached["rail_outage"] is False
     assert during["rail_outage"] is True
     assert during["outage_ends_at"] is not None
@@ -192,7 +197,12 @@ async def test_status_says_no_outage_when_the_api_cant_answer(
         answer = await client.get("/status")
 
     assert answer.status_code == 200
-    assert answer.json() == {"rail_outage": False, "outage_ends_at": None, "real_card": False}
+    assert answer.json() == {
+        "rail_outage": False,
+        "outage_ends_at": None,
+        "real_card": False,
+        "real_upi": False,
+    }
 
 
 async def test_a_retried_next_returns_the_same_card_and_makes_one_decision(
@@ -631,3 +641,121 @@ async def test_the_per_ip_limit_on_real_runs_leaves_other_visitors_alone(
             codes.append((await start(client, "F11")).status_code)
 
     assert codes == [201, 429, 201]
+
+
+async def play_as_asha(
+    client: httpx.AsyncClient, run_id: str, operator: Operator, address: str
+) -> list[dict[str, Any]]:
+    """Play a run to its end, answering its UPI step with the address Asha types."""
+    cards: list[dict[str, Any]] = []
+    for _ in range(40):
+        body: dict[str, Any] = {}
+        if cards and cards[-1]["upi"] and cards[-1]["waiting"]:
+            body = {"upi_address": address}
+        response = await client.post(f"/runs/{run_id}/next", json=body)
+        assert response.status_code == 200, response.text
+        cards.append(response.json())
+        if cards[-1]["finished"]:
+            return cards
+        if cards[-1]["waiting"] and not cards[-1]["upi"]:
+            operator.wait()
+    raise AssertionError(f"the run never finished: {cards[-1]}")
+
+
+async def test_f12_plays_through_the_runner(
+    api: Api, real_keys: tuple[str, str], razorpay: FakeRazorpay
+) -> None:
+    async with runner(api, real_keys) as client:
+        run_id = (await start(client, "F12")).json()["run_id"]
+        operator = Operator(api, [], None, razorpay)
+        cards = await play_as_asha(client, run_id, operator, "success@razorpay")
+        verified = (await client.post(f"/runs/{run_id}/verify")).json()
+
+    assert cards[-1]["mismatches"] == []
+    assert verified["chain"]["clean"] is True
+    assert KEY_SECRET not in json.dumps(cards)
+
+
+@pytest.mark.parametrize(
+    ("scenario", "address"), [("F10", "failure@mock"), ("F12", "failure@razorpay")]
+)
+async def test_declining_a_upi_journey_that_expects_approval_ends_it_there(
+    api: Api, real_keys: tuple[str, str], razorpay: FakeRazorpay, scenario: str, address: str
+) -> None:
+    async with runner(api, real_keys) as client:
+        run_id = (await start(client, scenario)).json()["run_id"]
+        operator = Operator(api, [], None, razorpay)
+        cards = await play_as_asha(client, run_id, operator, address)
+        again = (await client.post(f"/runs/{run_id}/next", json={})).json()
+
+    last = cards[-1]
+    assert last["finished"]
+    assert last["call"]["response"]["status"] == "failed"
+    [note] = last["mismatches"]
+    assert "Payment failed" in note and "Decision is Voided" in note
+    assert again == last
+
+
+async def test_approving_a_upi_journey_that_expects_a_decline_ends_it_there(
+    api: Api, real_keys: tuple[str, str], razorpay: FakeRazorpay
+) -> None:
+    async with runner(api, real_keys) as client:
+        run_id = (await start(client, "F13")).json()["run_id"]
+        operator = Operator(api, [], None, razorpay)
+        cards = await play_as_asha(client, run_id, operator, "success@razorpay")
+
+    assert cards[-1]["finished"]
+    assert cards[-1]["call"]["response"]["status"] == "captured"
+    [note] = cards[-1]["mismatches"]
+    assert "Payment was captured" in note
+
+
+async def test_a_real_upi_run_sends_razorpay_only_its_own_test_addresses(
+    api: Api, real_keys: tuple[str, str], razorpay: FakeRazorpay, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A visitor's own UPI address never leaves the runner, and the step still waits."""
+    caplog.set_level(logging.DEBUG)
+    async with runner(api, real_keys) as client:
+        run_id = (await start(client, "F12")).json()["run_id"]
+        for step in (0, 1, 2):
+            card = (await client.post(f"/runs/{run_id}/next", json={"step": step})).json()
+            assert not card["waiting"], card
+        typed = {"step": 3, "upi_address": "someone.real@okbank"}
+        refused = await client.post(f"/runs/{run_id}/next", json=typed)
+        right = {"step": 3, "upi_address": "success@razorpay"}
+        approved = (await client.post(f"/runs/{run_id}/next", json=right)).json()
+
+    assert (refused.status_code, refused.json()["code"]) == (422, "TEST_ADDRESS_ONLY")
+    assert "someone.real" not in refused.text + caplog.text
+    assert b"someone.real" not in b"".join(r.content for r in razorpay.requests)
+    assert not approved["waiting"]
+    assert approved["call"]["request"] == {"upi_address": "su•••@razorpay"}
+
+
+async def test_status_offers_real_upi_mode_only_with_razorpay(
+    api: Api, keys: tuple[str, str], razorpay: FakeRazorpay
+) -> None:
+    async with runner(api, keys) as client:
+        without = (await client.get("/status")).json()
+    async with runner(api, demo_keys(api, razorpay)) as client:
+        with_it = (await client.get("/status")).json()
+
+    assert (without["real_upi"], with_it["real_upi"]) == (False, True)
+
+
+async def test_a_real_upi_run_cant_start_without_razorpay(api: Api, keys: tuple[str, str]) -> None:
+    async with runner(api, keys) as client:
+        refused = await start(client, "F12")
+
+    assert (refused.status_code, refused.json()["code"]) == (409, "REAL_MODE_OFF")
+
+
+async def test_real_card_and_real_upi_runs_share_one_hourly_limit(
+    api: Api, real_keys: tuple[str, str]
+) -> None:
+    async with runner(api, real_keys, demo_runner_real_runs_per_ip_per_hour=1) as client:
+        first = await start(client, "F12")
+        refused = await start(client, "F11")
+
+    assert first.status_code == 201, first.text
+    assert (refused.status_code, refused.json()["code"]) == (429, "TOO_MANY_REAL_RUNS")

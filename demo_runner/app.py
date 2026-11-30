@@ -16,14 +16,14 @@
   route doesn't exist, and a Scenario that shows webhooks (H8) can't start (409
   `WEBHOOKS_OFF`).
 - `GET /status`: whether a simulated rail outage is running, for the banner on /demo
-  (ADR-0032), and whether real card mode is on, i.e. the API reaches Razorpay (#301).
-  Read from the API at most every 5 seconds.
+  (ADR-0032), and whether real card and real UPI modes are on, i.e. the API reaches
+  Razorpay (#301, #304). Read from the API at most every 5 seconds.
 - `GET /healthz`.
 
 Rate limits: runs started per client IP per minute, and runs in progress overall. A real
-card run (#301) also counts against real runs started per client IP and overall per hour.
+run (#301, #304) also counts against real runs started per client IP and overall per hour.
 Past any the answer is 429 with Retry-After. While the API reports no Razorpay, a real
-card Scenario can't start (409 `REAL_MODE_OFF`). Runs live in this process for their TTL, so a
+Scenario can't start (409 `REAL_MODE_OFF`). Runs live in this process for their TTL, so a
 restart ends them (one runner on one VM, ADR-0021).
 
 Keys never leave the two HTTP clients' headers: not into a Card, a log line or an error.
@@ -47,7 +47,15 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from core.settings import DemoRunnerSettings
-from demo.engine import Card, Run, StepFailed, Verification, WrongStep, needs_webhooks
+from demo.engine import (
+    AddressRefused,
+    Card,
+    Run,
+    StepFailed,
+    Verification,
+    WrongStep,
+    needs_webhooks,
+)
 from demo.scenario import Scenario, catalogue
 from demo.webhook_inbox import BadSignature, WebhookInbox
 
@@ -91,6 +99,8 @@ class DemoStatus(BaseModel):
     outage_ends_at: datetime | None = None
     # Whether real card mode can be played: the API reaches Razorpay (#301).
     real_card: bool = False
+    # Whether real UPI mode can: the same, with S2S UPI on the Razorpay account (#304).
+    real_upi: bool = False
 
 
 @dataclass
@@ -132,7 +142,7 @@ def create_app(
     tenant = client(settings.demo_tenant_key.get_secret_value())
     runs: dict[str, _Live] = {}
     starts: dict[str, deque[float]] = {}
-    # Real card runs started in the last hour, oldest first: when, and from which IP.
+    # Real runs started in the last hour, oldest first: when, and from which IP.
     real_starts: deque[tuple[float, str]] = deque()
     ttl = settings.demo_runner_run_ttl_seconds
     status_read: tuple[float, DemoStatus] | None = None
@@ -166,7 +176,7 @@ def create_app(
                 del starts[ip]
 
     def real_run_wait(ip: str, at: float) -> int | None:
-        """Seconds until another real card run may start, or None if one may now."""
+        """Seconds until another real run may start, or None if one may now."""
         mine = [began for began, who in real_starts if who == ip]
         for begun, limit in (
             (mine, settings.demo_runner_real_runs_per_ip_per_hour),
@@ -205,7 +215,10 @@ def create_app(
             return _problem(404, "SCENARIO_NOT_FOUND", f"No Scenario {body.scenario}.")
         if needs_webhooks(scenario) and inbox is None:
             return _problem(409, "WEBHOOKS_OFF", "This demo has no Tenant webhook receiver set up.")
-        if scenario.real_card and not (await status()).real_card:
+        offered = await status() if scenario.real else DemoStatus()
+        if (scenario.real_card and not offered.real_card) or (
+            scenario.real_upi and not offered.real_upi
+        ):
             return _problem(409, "REAL_MODE_OFF", "This demo has no Razorpay account set up.")
         at = seconds()
         forget_old(at)
@@ -217,11 +230,11 @@ def create_app(
         in_progress = sum(1 for live in runs.values() if not live.run.finished)
         if in_progress >= settings.demo_runner_runs_in_progress_max:
             return _problem(429, "RUNNER_BUSY", "The demo is busy.", _BUSY_RETRY_SECONDS)
-        if scenario.real_card:
+        if scenario.real:
             real_wait = real_run_wait(ip, at)
             if real_wait is not None:
                 return _problem(
-                    429, "TOO_MANY_REAL_RUNS", "Too many real card runs this hour.", real_wait
+                    429, "TOO_MANY_REAL_RUNS", "Too many real runs this hour.", real_wait
                 )
             real_starts.append((at, ip))
         window.append(at)
@@ -244,6 +257,8 @@ def create_app(
                 )
             except WrongStep as wrong:
                 return _problem(409, "WRONG_STEP", str(wrong))
+            except AddressRefused as refused:
+                return _problem(422, "TEST_ADDRESS_ONLY", str(refused))
             except StepFailed as failed:
                 log.info("run=%s step=%s failed: %s", run_id[:8], failed.step, failed.detail)
                 return _problem(502, "STEP_FAILED", f"{failed.step}: {failed.detail}")

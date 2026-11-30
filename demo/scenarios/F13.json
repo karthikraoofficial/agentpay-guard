@@ -1,0 +1,63 @@
+{
+  "id": "F13",
+  "title": "Asha declines a real UPI payment",
+  "group": "F",
+  "playlists": [],
+  "payment_modes": ["real_upi"],
+  "story": "Asha is asked to approve a real one-time UPI payment and says no. ShopBot is allowed to buy her INR 1,250 grocery order, but on UPI nobody can take money without her. She declines, with Razorpay's failure@razorpay test address. Razorpay fails the collect request, and its signed webhook tells the Guard, which fails the Payment and Voids the Decision. No real money moves: this is Razorpay's test mode.",
+  "setup": {
+    "mandate": {
+      "per_txn_cap": {"minor": 200000, "currency": "INR"},
+      "monthly_cap": {"minor": 1000000, "currency": "INR"},
+      "allowed_mccs": ["5411", "5812"]
+    },
+    "merchant": {"id": "m_freshmart", "name": "FreshMart", "mcc": "5411"}
+  },
+  "steps": [
+    {
+      "actor": "agent",
+      "tool": "request_decision",
+      "amount": {"minor": 125000, "currency": "INR"},
+      "expect_outcome": "allow",
+      "chat": [
+        {"speaker": "asha", "text": "Reorder my usual milk and bread, please. I'll pay by UPI."},
+        {"speaker": "shopbot", "text": "Your usual basket at FreshMart comes to INR 1,250. Checking with AgentPay Guard before I pay."}
+      ]
+    },
+    {
+      "actor": "agent",
+      "tool": "create_payment",
+      "chat": [
+        {"speaker": "shopbot", "text": "Allowed. On UPI you approve every payment yourself: please approve INR 1,250 to FreshMart on your phone."}
+      ]
+    },
+    {
+      "actor": "payer",
+      "action": "decline_upi",
+      "chat": [
+        {"speaker": "asha", "text": "Wait, I don't need these any more. No."}
+      ]
+    },
+    {
+      "actor": "agent",
+      "tool": "get_payment",
+      "until_status": ["captured", "failed"],
+      "chat": [
+        {"speaker": "shopbot", "text": "You declined, so I'm checking that nothing was taken."}
+      ]
+    },
+    {
+      "actor": "tenant",
+      "route": "POST /v1/decisions/{decision_id}/void",
+      "expect_refusal": "DECISION_ALREADY_VOIDED"
+    }
+  ],
+  "expected": {
+    "outcome": "allow",
+    "reason_codes": [],
+    "refusal_code": "DECISION_ALREADY_VOIDED",
+    "payment_status": "failed",
+    "payment_failure_code": "BAD_REQUEST_ERROR"
+  },
+  "what_to_notice": "An allow isn't money taken. Razorpay really did fail this payment (its pay_... id is real), and the Guard only acts on Razorpay's signed webhook. The Payment is failed, not retried, and its Decision is Voided, so it no longer counts in Spent this month and can't be paid again: the wallet app's own try to void it is refused, because the Guard already did."
+}

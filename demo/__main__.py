@@ -24,7 +24,7 @@ import httpx
 from core.settings import Settings, get_settings
 from demo import engine
 from demo.playlist import Playlist, load_playlists
-from demo.scenario import UPI_APPROVES, UPI_DECLINES, HumanStep, Scenario, catalogue
+from demo.scenario import HumanStep, Scenario, catalogue
 
 
 def main(argv: Sequence[str] | None = None, settings: Settings | None = None) -> int:
@@ -247,8 +247,9 @@ async def run_scenario(
 def _upi_answer(scenario: Scenario, step: int) -> str:
     """The test address for a one-time UPI Payer step: approved, or declined."""
     payer = scenario.steps[step - 1]
-    declines = isinstance(payer, HumanStep) and payer.action == "decline_upi"
-    return UPI_DECLINES if declines else UPI_APPROVES
+    if not isinstance(payer, HumanStep):  # pragma: no cover - only a Payer step asks
+        raise engine.StepFailed(f"step {step}", "this step asks for no UPI address")
+    return scenario.upi_address(payer)
 
 
 async def run_playlist(

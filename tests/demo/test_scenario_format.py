@@ -150,3 +150,22 @@ def test_a_real_card_scenario_has_no_demo_controls_or_history(
 
     with pytest.raises(ValueError, match="real_card"):
         catalogue(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("demo_controls", ["expire_payment_window"]),
+        ("history", [{"amount": {"minor": 100, "currency": "INR"}}]),
+        ("card", "token_mock_upi"),
+    ],
+)
+def test_a_real_upi_scenario_has_nothing_of_the_mock_rails(
+    tmp_path: Path, field: str, value: object
+) -> None:
+    f12 = json.loads(Path("demo/scenarios/F12.json").read_text(encoding="utf-8"))
+    (f12 if field == "demo_controls" else f12["setup"])[field] = value
+    (tmp_path / "F12.json").write_text(json.dumps(f12), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="real"):
+        catalogue(tmp_path)

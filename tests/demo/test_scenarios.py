@@ -39,8 +39,9 @@ def script_the_model(api: Api, scenario: Scenario) -> None:
 async def test_each_scenario_ends_with_its_expected_result(
     api: Api, razorpay: FakeRazorpay, scenario: Scenario
 ) -> None:
-    # A real card Scenario plays against the fake Razorpay, its Checkout paid by the operator.
-    real = razorpay if scenario.real_card else None
+    # A real Scenario plays against the fake Razorpay: the operator pays in its Checkout and
+    # sends its signed webhooks.
+    real = razorpay if scenario.real else None
     keys = demo_keys(api, real)
     # The Demo Tenant's webhooks go to a receiver, as on the hosted demo (H8).
     inbox = webhook_inbox(api, keys[1])
@@ -566,3 +567,73 @@ def test_the_cli_refuses_f11_which_needs_a_browser(capsys: pytest.CaptureFixture
 
     assert code == 2
     assert "Razorpay Checkout" in capsys.readouterr().err
+
+
+async def test_f12_pays_and_refunds_through_razorpay_itself(
+    api: Api, razorpay: FakeRazorpay
+) -> None:
+    keys = demo_keys(api, razorpay)
+    async with clients(api, keys) as (agent, tenant):
+        run = Run(
+            catalogue()["F12"], agent=agent, tenant=tenant, now=api.clock.now, people="engine"
+        )
+
+        cards = await play(run, wait=Operator(api, [], None, razorpay).wait, patience=20)
+        verified = await run.verify()
+
+    assert cards[-1].mismatches == []
+    [order] = razorpay.orders
+    [payment] = razorpay.payments[order["id"]]
+    [refund] = razorpay.refunds[payment["id"]]
+    approved = next(c for c in cards if c.actor == "payer")
+    assert approved.call is not None
+    assert approved.call.request == {"upi_address": "su•••@razorpay"}
+    assert approved.call.response["status"] == "scheduled"  # only a webhook captures it
+    paid = next(c.call for c in reversed(cards) if c.call and c.call.name == "get_payment")
+    assert paid.response["rail_payment_id"] == payment["id"]
+    refunded = cards[-1].call
+    assert refunded is not None
+    assert refunded.response["rail_refund_id"] == refund["id"]
+    assert verified is not None and verified.chain.clean
+
+
+async def test_f13_declined_at_razorpay_voids_the_decision(
+    api: Api, razorpay: FakeRazorpay
+) -> None:
+    keys = demo_keys(api, razorpay)
+    async with clients(api, keys) as (agent, tenant):
+        run = Run(
+            catalogue()["F13"], agent=agent, tenant=tenant, now=api.clock.now, people="engine"
+        )
+
+        cards = await play(run, wait=Operator(api, [], None, razorpay).wait, patience=20)
+        verified = await run.verify()
+
+    assert cards[-1].mismatches == []
+    assert cards[-1].refused == "DECISION_ALREADY_VOIDED"
+    assert verified is not None and verified.chain.clean
+    [order] = razorpay.orders
+    assert [p["status"] for p in razorpay.payments[order["id"]]] == ["failed"]
+
+
+@pytest.mark.parametrize(
+    ("scenario", "address"), [("F12", "success@razorpay"), ("F13", "failure@razorpay")]
+)
+async def test_the_cli_answers_a_real_upi_step_with_razorpays_test_address(
+    api: Api, razorpay: FakeRazorpay, scenario: str, address: str
+) -> None:
+    out: list[str] = []
+    keys = demo_keys(api, razorpay)
+    async with clients(api, keys) as (agent, tenant):
+        code = await run_scenario(
+            catalogue()[scenario],
+            agent=agent,
+            tenant=tenant,
+            say=out.append,
+            wait=Operator(api, [], None, razorpay).wait,
+            now=api.clock.now,
+            patience=20,
+        )
+
+    assert code == 0, out
+    assert f"Asha answers on UPI with the test address {address}" in "\n".join(out)

@@ -3,9 +3,13 @@ the Evidence pack build) and the people the demo waits for (the Payer who opens 
 link and approves, and the reviewer who opens a Review link and signs off). Shared by the
 demo CLI tests and the Scenario tests."""
 
+import hashlib
+import hmac
+import json
 import re
 from collections.abc import Mapping
 from datetime import timedelta
+from typing import Any
 
 from pydantic import SecretStr
 
@@ -33,6 +37,8 @@ SETTLE_AFTER = timedelta(seconds=60)
 # The hosted demo's card-like debit (#280): booked now, debited after this notice period.
 NOTICE = timedelta(seconds=120)
 LINK = re.compile(r"https?://\S+#(\S+)")
+# What the fake Razorpay signs its webhooks with.
+RAZORPAY_WEBHOOK_SECRET = "whsec_test"  # noqa: S105 - a test-only signing secret
 # Where the Demo Tenant's endpoint points in tests: the Demo runner's receiver.
 RECEIVER = "https://demo-runner.test/webhooks"
 
@@ -92,6 +98,38 @@ class Operator:
         self.used: set[str] = set()
         self.waits = 0
         self.razorpay = razorpay
+        self.told: set[tuple[str, str]] = set()
+        if razorpay is not None:
+            razorpay.refund_status = "pending"  # as Razorpay's are until its webhook, ~30 s on
+
+    def _tell(self, kind: str, entity: dict[str, Any]) -> None:
+        """Razorpay sends one signed webhook about a payment or refund, once per status."""
+        event = f"{kind}.{entity['status']}"
+        if (event, entity["id"]) in self.told:
+            return
+        self.told.add((event, entity["id"]))
+        raw = json.dumps({"event": event, "payload": {kind: {"entity": entity}}}).encode()
+        delivered = self.api.client.post(
+            "/v1/rail/razorpay/webhooks",
+            content=raw,
+            headers={
+                "X-Razorpay-Signature": hmac.new(
+                    RAZORPAY_WEBHOOK_SECRET.encode(), raw, hashlib.sha256
+                ).hexdigest(),
+                "X-Razorpay-Event-Id": f"evt_{event}_{entity['id']}",
+            },
+        )
+        assert delivered.status_code == 200, delivered.text
+
+    def _razorpay_webhooks(self, razorpay: FakeRazorpay) -> None:
+        for payments in list(razorpay.payments.values()):
+            for payment in payments:
+                if payment["status"] in ("captured", "failed"):
+                    self._tell("payment", payment)
+        for refunds in list(razorpay.refunds.values()):
+            for refund in refunds:
+                refund["status"] = "processed"
+                self._tell("refund", refund)
 
     def _links(self, label: str) -> list[str]:
         tokens = []
@@ -107,6 +145,7 @@ class Operator:
             for order in self.razorpay.orders:
                 if "agentpay_card_registration" in order["notes"] and order["status"] == "created":
                     self.razorpay.complete_checkout(order["id"])
+            self._razorpay_webhooks(self.razorpay)
         api = self.api
         for token in self._links("Consent link"):
             self.used.add(token)
@@ -174,7 +213,7 @@ def demo_keys(api: Api, razorpay: FakeRazorpay | None = None) -> tuple[str, str]
                 "rails": ("mock", "razorpay"),
                 "razorpay_key_id": KEY_ID,
                 "razorpay_key_secret": secret,
-                "razorpay_webhook_secret": SecretStr("whsec_test"),
+                "razorpay_webhook_secret": SecretStr(RAZORPAY_WEBHOOK_SECRET),
             }
         ),
         {"mock": api.rail, "razorpay": RazorpayRail(KEY_ID, secret, transport=transport)},

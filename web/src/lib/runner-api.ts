@@ -186,14 +186,17 @@ export function nextStep(
 // The simulated rail's test addresses (demo/scenario.py): the decline one fails the Payment.
 export const UPI_APPROVES = "asha@okdemo";
 export const UPI_DECLINES = "failure@mock";
+// Razorpay's own test addresses: in real UPI mode the runner takes no other (#304).
+export const REAL_UPI_APPROVES = "success@razorpay";
+export const REAL_UPI_DECLINES = "failure@razorpay";
 
 export function verifyRun(runId: string): Promise<Result<Verification>> {
   return post(`/runs/${encodeURIComponent(runId)}/verify`, {});
 }
 
-export type DemoStatus = { rail_outage: boolean; outage_ends_at: string | null; real_card: boolean };
+export type DemoStatus = { rail_outage: boolean; outage_ends_at: string | null; real_card: boolean; real_upi: boolean };
 
-// For the banner, and whether real card journeys are offered. Any failure reads as no
+// For the banner, and whether real journeys are offered. Any failure reads as no
 // outage and no real mode: the page itself still works.
 export async function demoStatus(): Promise<DemoStatus> {
   try {
@@ -202,5 +205,5 @@ export async function demoStatus(): Promise<DemoStatus> {
   } catch {
     // no banner
   }
-  return { rail_outage: false, outage_ends_at: null, real_card: false };
+  return { rail_outage: false, outage_ends_at: null, real_card: false, real_upi: false };
 }

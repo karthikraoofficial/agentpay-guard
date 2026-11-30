@@ -75,9 +75,10 @@ MockCard = Literal[
 ]
 # The mock rail's one-time UPI test token: the Mandate's Rail token is then `upi_once`.
 ONE_TIME_UPI = "token_mock_upi"
-# How a run's money moves (PRD #298): on the mock rail, or a card registered in Razorpay's
-# test Checkout (#301). A `real_card` run begins with the visitor paying in Checkout.
-PaymentMode = Literal["simulated", "real_card"]
+# How a run's money moves (PRD #298): on the mock rail, a card registered in Razorpay's test
+# Checkout (#301), or one-time UPI on Razorpay (#304). A `real_card` run begins with the
+# visitor paying in Checkout; in a `real_upi` one Asha's UPI address goes to Razorpay.
+PaymentMode = Literal["simulated", "real_card", "real_upi"]
 Playlist = Literal["pitch", "payments-pm", "risk-compliance", "engineering", "disputes"]
 
 
@@ -252,6 +253,9 @@ UPI_ACTIONS = frozenset({"approve_upi", "decline_upi"})
 # The test addresses the engine sends for Asha in CI, and the phone frame offers.
 UPI_APPROVES = "asha@okdemo"
 UPI_DECLINES = "failure@mock"
+# Razorpay's own test addresses: the only ones a real UPI run may send it (#304).
+REAL_UPI_APPROVES = "success@razorpay"
+REAL_UPI_DECLINES = "failure@razorpay"
 REVIEWER_ACTIONS = frozenset({"sign_off", "regenerate"})
 
 
@@ -375,12 +379,31 @@ class Scenario(_Model):
         """Whether it plays on a real card, so only where the API reaches Razorpay."""
         return "real_card" in self.payment_modes
 
+    @property
+    def real(self) -> bool:
+        """Whether its money moves at Razorpay (test mode), not on the simulated rail."""
+        return self.real_card or self.real_upi
+
+    @property
+    def real_upi(self) -> bool:
+        """Whether it plays on one-time UPI at Razorpay, so only where the API reaches it."""
+        return "real_upi" in self.payment_modes
+
+    def upi_address(self, step: HumanStep) -> str:
+        """The test address that answers a one-time UPI Payer step as its action says."""
+        if step.action == "decline_upi":
+            return REAL_UPI_DECLINES if self.real_upi else UPI_DECLINES
+        return REAL_UPI_APPROVES if self.real_upi else UPI_APPROVES
+
     @model_validator(mode="after")
     def _real_runs_are_plain(self) -> Self:
         """Demo controls act on the mock rail only (ADR-0033), and history would book a
-        real order for each earlier payment."""
-        if self.real_card and (self.demo_controls or self.setup.history):
-            raise ValueError("a real_card Scenario can't have demo_controls or history")
+        real order for each earlier payment. Its Rail token is Razorpay's, never a mock card."""
+        mock_card = self.setup.card != Setup.model_fields["card"].default
+        if self.real and (self.demo_controls or self.setup.history or mock_card):
+            raise ValueError(
+                "a real_card or real_upi Scenario can't have demo_controls, history or a mock card"
+            )
         return self
 
     @model_validator(mode="after")

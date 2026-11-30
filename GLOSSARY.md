@@ -29,7 +29,7 @@ An Agent its Tenant has switched off. Its requests are blocked under every Manda
 _Avoid_: Revoked agent, suspended agent
 
 **Demo Tenant**:
-The Tenant the owner creates on the hosted demo with `api.admin create-tenant Demo --test`, so visitors can run the demo journeys. It is an ordinary Tenant on the mock rail with mock settle on (and on Razorpay test mode for Real card mode, where set up), held to the Model spend cap like any other. Its two keys are named in config (`AGENTPAY_DEMO_AGENT_KEY`, `AGENTPAY_DEMO_TENANT_KEY`), test keys only, and held by the Demo runner and `python -m demo`, never by a browser (ADR-0031). The API treats it like any other Tenant, with one exception: when `AGENTPAY_DEMO_CONTROLS_TENANT_ID` names it, Demo controls can end its timers early (ADR-0032).
+The Tenant the owner creates on the hosted demo with `api.admin create-tenant Demo --test`, so visitors can run the demo journeys. It is an ordinary Tenant on the mock rail with mock settle on (and on Razorpay test mode for Real card mode and Real UPI mode, where set up), held to the Model spend cap like any other. Its two keys are named in config (`AGENTPAY_DEMO_AGENT_KEY`, `AGENTPAY_DEMO_TENANT_KEY`), test keys only, and held by the Demo runner and `python -m demo`, never by a browser (ADR-0031). The API treats it like any other Tenant, with one exception: when `AGENTPAY_DEMO_CONTROLS_TENANT_ID` names it, Demo controls can end its timers early (ADR-0032).
 _Avoid_: Test tenant, sandbox tenant, public tenant
 
 ## Authority
@@ -349,6 +349,10 @@ _Avoid_: Journey script, demo case, Golden case (that is an engine input with it
 **Real card mode**:
 A demo run whose Mandate is on a real card Rail token, registered by the visitor in Razorpay's test Checkout, so its Payment is a real Razorpay test-mode order. A Scenario declares it (`payment_modes`), and it is offered only where the API reaches Razorpay (ADR-0035).
 _Avoid_: Live mode (no real money moves), production mode
+
+**Real UPI mode**:
+A demo run whose Mandate is on a one-time UPI Rail token at Razorpay, so its Payment, and any Refund, is a real Razorpay test-mode one, settled by Rail webhooks. It takes only Razorpay's two test UPI addresses. A Scenario declares it (`payment_modes`), and it is offered only where the API reaches Razorpay (ADR-0034, ADR-0035).
+_Avoid_: Live mode (no real money moves), UPI Autopay
 
 **Registration charge**:
 What Razorpay takes (₹1) to register a card in Checkout. It is Razorpay's own charge, shown in Real card mode as such: no Decision allowed it, and it is never a Payment, Rail charge or Refund of ours.

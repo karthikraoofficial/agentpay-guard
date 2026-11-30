@@ -30,10 +30,10 @@ from core.domain.decisions import Merchant
 from core.domain.money import Money
 from demo.scenario import (
     ONE_TIME_UPI,
+    REAL_UPI_APPROVES,
+    REAL_UPI_DECLINES,
     REGISTER_AGENT,
     UPI_ACTIONS,
-    UPI_APPROVES,
-    UPI_DECLINES,
     AgentStep,
     ChatLine,
     FastForward,
@@ -117,6 +117,10 @@ class StepFailed(Exception):
 
 class WrongStep(Exception):
     """The caller asked for a step other than the next one or the one just run."""
+
+
+class AddressRefused(Exception):
+    """A real UPI run takes only Razorpay's test addresses: a person's own never leaves us."""
 
 
 class Unsupported(ValueError):
@@ -444,10 +448,28 @@ class Run:
                 card = await self._route_step(index, scenario_step)
         if not card.waiting:
             self.index += 1
+            if self._upi_ended_the_story():
+                self.index = self.total
         if self.finished:
             card = card.model_copy(update={"finished": True, "mismatches": self.mismatches()})
         self._last = card
         return card
+
+    def _upi_ended_the_story(self) -> bool:
+        """Whether a one-time UPI Payment settled the other way from the story's: Asha
+        declined or didn't answer, or approved in a story of a decline. No later step, such
+        as a Refund, can then be played."""
+        expects = self.scenario.expected.payment_status
+        status = (self.payment or {}).get("status")
+        return (
+            expects is not None
+            and status in ("captured", "failed")
+            and status != expects
+            and any(
+                isinstance(step, HumanStep) and step.action in UPI_ACTIONS
+                for step in self.scenario.steps
+            )
+        )
 
     # --- HTTP -----------------------------------------------------------------------------
 
@@ -612,6 +634,9 @@ class Run:
                     waiting=True,
                 )
             rail_token = registered
+        if self.scenario.real_upi:
+            made = await self._post("Set up UPI", "/v1/demo/upi-tokens", {}, f"{key}-upi")
+            rail_token = made["rail_token"]
         payer = await self._post(
             step,
             "/v1/payers",
@@ -923,7 +948,13 @@ class Run:
         sends the UPI address she typed. In CI the engine sends a test address. A visitor's
         step waits until the phone frame sends hers; it is passed on, never kept."""
         if self.people == "engine":
-            upi_address = UPI_APPROVES if step.action == "approve_upi" else UPI_DECLINES
+            upi_address = self.scenario.upi_address(step)
+        if self.scenario.real_upi and upi_address not in (
+            None,
+            REAL_UPI_APPROVES,
+            REAL_UPI_DECLINES,
+        ):
+            raise AddressRefused(f"Use {REAL_UPI_APPROVES} or {REAL_UPI_DECLINES}.")
         if upi_address is None:
             return Card(
                 step=index, actor="payer", chat=step.chat, call=None, upi=True, waiting=True
@@ -1140,6 +1171,14 @@ class Run:
     # --- The expected result ----------------------------------------------------------------
 
     def mismatches(self) -> list[str]:
+        if self._upi_ended_the_story():
+            payment = self.payment or {}
+            if payment["status"] == "captured":
+                return ["The Payment was captured: Asha approved it, so the story ends here."]
+            return [
+                f"The Payment failed ({payment.get('failure_code')}) and its Decision is Voided, "
+                "so the story ends here: nothing was taken, and there is nothing to refund."
+            ]
         expected = self.scenario.expected
         found = list(self._problems)
         decision = self.decision or {}

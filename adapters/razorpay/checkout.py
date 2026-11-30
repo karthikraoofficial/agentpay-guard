@@ -131,6 +131,22 @@ class RazorpayCheckout:
         except (KeyError, TypeError, ValueError):
             raise RailUnavailable("Razorpay's answer wasn't an order") from None
 
+    def upi_token(self) -> RailToken:
+        try:
+            # The customer already there, if there is one: asking again makes no other.
+            customer = self._api.post("/customers", _CUSTOMER)
+            return RailToken(
+                rail="razorpay",
+                customer_ref=customer["id"],
+                token_ref="upi_once",  # noqa: S106 - not a password
+                display="UPI",
+                instrument_kind="upi_once",
+            )
+        except RazorpayRefused as refused:
+            raise RailUnavailable(f"Razorpay refused a customer: {refused}") from None
+        except (KeyError, TypeError, ValueError):
+            raise RailUnavailable("Razorpay's answer wasn't a customer") from None
+
     def _order(self, tenant_id: TenantId, receipt: str, customer_ref: str) -> dict[str, Any]:
         expires = datetime.now(UTC) + _TOKEN_LIFE
         return {
