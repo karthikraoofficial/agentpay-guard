@@ -75,6 +75,9 @@ MockCard = Literal[
 ]
 # The mock rail's one-time UPI test token: the Mandate's Rail token is then `upi_once`.
 ONE_TIME_UPI = "token_mock_upi"
+# How a run's money moves (PRD #298): on the mock rail, or a card registered in Razorpay's
+# test Checkout (#301). A `real_card` run begins with the visitor paying in Checkout.
+PaymentMode = Literal["simulated", "real_card"]
 Playlist = Literal["pitch", "payments-pm", "risk-compliance", "engineering", "disputes"]
 
 
@@ -357,6 +360,8 @@ class Scenario(_Model):
     title: Text
     group: Literal["A", "B", "C", "D", "E", "F", "G", "H"]
     playlists: list[Playlist] = []
+    # The Payment mode it plays in. One each, until the picker (#305) lets a visitor choose.
+    payment_modes: list[PaymentMode] = Field(default=["simulated"], min_length=1, max_length=1)
     story: Text
     setup: Setup
     steps: list[Step] = Field(min_length=1)
@@ -364,6 +369,19 @@ class Scenario(_Model):
     expected: Expected
     model_replies: list[ModelReply] = []
     what_to_notice: Text
+
+    @property
+    def real_card(self) -> bool:
+        """Whether it plays on a real card, so only where the API reaches Razorpay."""
+        return "real_card" in self.payment_modes
+
+    @model_validator(mode="after")
+    def _real_runs_are_plain(self) -> Self:
+        """Demo controls act on the mock rail only (ADR-0033), and history would book a
+        real order for each earlier payment."""
+        if self.real_card and (self.demo_controls or self.setup.history):
+            raise ValueError("a real_card Scenario can't have demo_controls or history")
+        return self
 
     @model_validator(mode="after")
     def _controls_listed(self) -> Self:

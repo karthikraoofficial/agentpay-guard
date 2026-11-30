@@ -412,6 +412,28 @@ if [[ -z "$fernet" || "$fernet" == replace-* ]]; then
   prod_write AGENTPAY_WEBHOOK_ENCRYPTION_KEY "$(openssl rand -base64 32 | tr '+/' '-_')"
 fi
 unset password fernet
+# Real card mode (ADR-0035): optional, and only ever on Razorpay test keys.
+if confirm "Offer the real card journey, on Razorpay test mode?"; then
+  open_url "https://dashboard.razorpay.com/app/website-app-settings/api-keys"
+  step "Switch the Dashboard to Test Mode. Account & Settings → API Keys: copy the test key."
+  note "The account needs Charge at Will enabled, not Subscriptions (ask Razorpay support)."
+  prod_ask AGENTPAY_RAZORPAY_KEY_ID "Paste the test key id (rzp_test_…):"
+  if [[ "$AGENTPAY_RAZORPAY_KEY_ID" != rzp_test_* ]]; then
+    warn "not a test key (rzp_test_…): real card mode is left as it was"
+    SKIPPED+=("real card mode: it needs a Razorpay test key")
+  else
+    prod_real secret AGENTPAY_RAZORPAY_KEY_SECRET "Paste the test key secret (hidden):"
+    open_url "https://dashboard.razorpay.com/app/webhooks"
+    step "Add a NEW webhook (don't edit an old one: an edited one sent no refund events)."
+    step "URL: https://$API_HOST/v1/rail/razorpay/webhooks"
+    step "Secret: one you make up. Events: payment.captured, payment.failed, refund.processed, refund.failed."
+    prod_real secret AGENTPAY_RAZORPAY_WEBHOOK_SECRET "Paste the webhook secret (hidden):"
+    prod_write AGENTPAY_RAZORPAY_KEY_ID "$AGENTPAY_RAZORPAY_KEY_ID"
+    prod_write AGENTPAY_RAZORPAY_KEY_SECRET "$AGENTPAY_RAZORPAY_KEY_SECRET"
+    prod_write AGENTPAY_RAZORPAY_WEBHOOK_SECRET "$AGENTPAY_RAZORPAY_WEBHOOK_SECRET"
+    prod_write AGENTPAY_RAILS "mock,razorpay"
+  fi
+fi
 if grep -qE "^[A-Z_]+=['\"]?(replace-|sk-ant-replace|pk-lf-replace|sk-lf-replace)" "$PROD"; then
   warn "some placeholders are left in $PROD:"
   grep -oE "^[A-Z_]+=['\"]?(replace-|sk-ant-replace|pk-lf-replace|sk-lf-replace)" "$PROD" | cut -d= -f1 | sed 's/^/    /'

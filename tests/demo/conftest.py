@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 import httpx
 import pytest
 
+from tests.adapters.fake_razorpay import FakeRazorpay
 from tests.api.conftest import Api, api  # noqa: F401  (the fixture, for tests here)
 from tests.demo.operator import demo_keys
 
@@ -17,6 +18,18 @@ BASE_URL = "http://guard.test"
 @pytest.fixture
 def anyio_backend() -> str:
     return "asyncio"
+
+
+@pytest.fixture
+def razorpay() -> FakeRazorpay:
+    return FakeRazorpay()
+
+
+@pytest.fixture
+def real_keys(api: Api, razorpay: FakeRazorpay) -> tuple[str, str]:  # noqa: F811
+    """As `keys`, on a deployment that also reaches Razorpay (the fake), as real card mode
+    needs (#301)."""
+    return demo_keys(api, razorpay)
 
 
 @pytest.fixture

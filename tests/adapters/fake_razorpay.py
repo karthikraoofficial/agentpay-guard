@@ -17,6 +17,9 @@ returned when probed:
   payment's id, whatever the address. A `failure@` payment then fails `BAD_REQUEST_ERROR`;
   any other is captured. A paid order refuses another collect; an order whose payment
   failed takes one, which can capture. An expiry under 5 minutes is refused.
+- Card registration (#301, measured in #299): an order with a `token` object is paid in
+  Checkout (`complete_checkout`), which captures it and makes a card token. A customer
+  name holding `#` is refused, as Razorpay refuses it.
 """
 
 import json
@@ -61,6 +64,8 @@ class FakeRazorpay:
     collects_pending: bool = False
     collect_fails_before: bool = False
     collect_times_out_after: bool = False
+    # Whether the receipt search finds new orders (Razorpay's lags about 25 s, ADR-0014).
+    receipts_listed: bool = True
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
     def transport(self) -> httpx.MockTransport:
@@ -78,6 +83,19 @@ class FakeRazorpay:
         payment = self._payment(order, order["notes"])
         payment.update(status=status, error_code=error_code, created_at=self.now + 200_000)
         return str(payment["id"])
+
+    def complete_checkout(self, order_id: str, status: str = "captured") -> str:
+        """A person pays a registration order in Checkout; returns the card token's id."""
+        order = next(o for o in self.orders if o["id"] == order_id)
+        token = f"token_fake{order_id[-6:]}"
+        payment = self._payment(order, order["notes"])  # Checkout copies the order's notes
+        payment["status"] = status
+        if status == "captured":
+            payment["token_id"] = token
+            order["status"] = "paid"
+            self.tokens.add(token)
+            self.token_expiry[token] = self.now + 5 * 86_400
+        return token
 
     def orders_with(self, receipt: str) -> int:
         return sum(1 for o in self.orders if o["receipt"] == receipt)
@@ -99,13 +117,18 @@ class FakeRazorpay:
         parts = request.url.path.removeprefix("/v1/").split("/")
         if request.method == "POST" and parts == ["orders"]:
             return self._create_order(json.loads(request.content))
+        if request.method == "POST" and parts == ["customers"]:
+            if "#" in json.loads(request.content)["name"]:
+                return _error(400, "BAD_REQUEST_ERROR", "input_validation_failed")
+            return httpx.Response(200, json={"id": "cust_fake000001"})
         if request.method == "POST" and parts == ["payments", "create", "recurring"]:
             return self._debit(json.loads(request.content))
         if request.method == "POST" and parts == ["payments", "create", "upi"]:
             return self._collect(json.loads(request.content))
         if request.method == "GET" and parts == ["orders"]:
             receipt = request.url.params.get("receipt")
-            return _collection([_listed(o) for o in self.orders if o["receipt"] == receipt])
+            found = [o for o in self.orders if o["receipt"] == receipt and self.receipts_listed]
+            return _collection([_listed(o) for o in found])
         if request.method == "GET" and len(parts) == 2 and parts[0] == "orders":
             order = next((o for o in self.orders if o["id"] == parts[1]), None)
             return (
@@ -129,7 +152,7 @@ class FakeRazorpay:
         return _error(404, "BAD_REQUEST_ERROR", "NA")
 
     def _create_order(self, body: dict[str, Any]) -> httpx.Response:
-        if "notification" not in body:  # one-time UPI: no token, no Pre-debit notice
+        if "notification" not in body:  # one-time UPI or a card registration: no notice
             upi_order = {
                 "id": f"order_fake{len(self.orders) + 1:06d}",
                 "entity": "order",
@@ -139,6 +162,9 @@ class FakeRazorpay:
                 "created_at": self.now + len(self.orders),
             }
             self.orders.append(upi_order)
+            if self.times_out_after_creating:
+                self.times_out_after_creating = False
+                raise httpx.ReadTimeout("fake timeout after creating the order")
             return httpx.Response(200, json=upi_order)
         token = body["notification"].get("token_id")
         if token not in self.tokens:

@@ -9,6 +9,7 @@ from api.errors import ApiError
 from core.domain.parties import ApiKeyGrant, ApiKeyScope, hash_api_key
 from core.policy.packs import LoadedPack
 from core.ports import (
+    CardCheckout,
     Clock,
     EventBus,
     IdempotencyKey,
@@ -59,6 +60,11 @@ def get_gateway(request: Request) -> ModelGateway:
 def get_rail(request: Request) -> PaymentRail:
     rail: PaymentRail = request.app.state.rail
     return rail
+
+
+def get_card_checkout(request: Request) -> CardCheckout | None:
+    checkout: CardCheckout | None = request.app.state.card_checkout
+    return checkout
 
 
 def get_rail_breaker(request: Request) -> RailBreaker:
@@ -144,6 +150,8 @@ TelemetryDep = Annotated[Telemetry, Depends(get_telemetry)]
 GatewayDep = Annotated[ModelGateway, Depends(get_gateway)]
 SettingsDep = Annotated[Settings, Depends(get_app_settings)]
 RailDep = Annotated[PaymentRail, Depends(get_rail)]
+# None when the deployment doesn't reach Razorpay (#301).
+CardCheckoutDep = Annotated[CardCheckout | None, Depends(get_card_checkout)]
 BreakerDep = Annotated[RailBreaker, Depends(get_rail_breaker)]
 WorkflowDep = Annotated[Workflow, Depends(get_workflow)]
 SecretBoxDep = Annotated[SecretBox, Depends(get_secret_box)]

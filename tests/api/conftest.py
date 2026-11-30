@@ -25,6 +25,7 @@ from api.main import create_app
 from core.domain.parties import ALL_SCOPES, ApiKeyScope, hash_api_key
 from core.domain.rails import RailName
 from core.ports import (
+    CardCheckout,
     Clock,
     PaymentRail,
     TenantId,
@@ -95,7 +96,12 @@ class Api:
         )
         self.client = TestClient(app)
 
-    def use_rails(self, settings: Settings, rails: Mapping[RailName, PaymentRail]) -> None:
+    def use_rails(
+        self,
+        settings: Settings,
+        rails: Mapping[RailName, PaymentRail],
+        card_checkout: CardCheckout | None = None,
+    ) -> None:
         """Serve with `settings`, reaching each of `rails` (ADR-0033)."""
         app = create_app(
             settings.model_copy(update={"policy_packs_dir": self.packs}),
@@ -105,6 +111,7 @@ class Api:
             gateway=self.gateway,
             workflow=self.workflow,
             rails=rails,
+            card_checkout=card_checkout,
         )
         self.client = TestClient(app)
 

@@ -132,3 +132,21 @@ def test_only_a_decision_step_expects_an_outcome(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="only a request_decision step expects an outcome"):
         catalogue(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("demo_controls", ["expire_notice"]),
+        ("history", [{"amount": {"minor": 100, "currency": "INR"}}]),
+    ],
+)
+def test_a_real_card_scenario_has_no_demo_controls_or_history(
+    tmp_path: Path, field: str, value: object
+) -> None:
+    f11 = json.loads(Path("demo/scenarios/F11.json").read_text(encoding="utf-8"))
+    (f11["setup"] if field == "history" else f11)[field] = value
+    (tmp_path / "F11.json").write_text(json.dumps(f11), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="real_card"):
+        catalogue(tmp_path)

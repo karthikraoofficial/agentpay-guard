@@ -252,6 +252,10 @@ class DemoRunnerSettings(BaseSettings):
     # Past either the runner answers 429 with Retry-After.
     demo_runner_runs_per_ip_per_minute: int = Field(default=5, ge=1)
     demo_runner_runs_in_progress_max: int = Field(default=20, ge=1)
+    # Real card runs make real Razorpay test-mode objects (#301), so they are limited harder:
+    # how many one client IP, and all visitors together, may start an hour.
+    demo_runner_real_runs_per_ip_per_hour: int = Field(default=3, ge=1)
+    demo_runner_real_runs_per_hour: int = Field(default=20, ge=1)
     # How long a run is kept after it starts. A restart ends every run in progress.
     demo_runner_run_ttl_seconds: int = Field(default=1800, gt=0, le=6 * 3600)
     demo_runner_http_timeout_seconds: float = Field(default=10.0, gt=0, le=60)

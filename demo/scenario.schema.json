@@ -938,6 +938,22 @@
       "title": "Model Replies",
       "type": "array"
     },
+    "payment_modes": {
+      "default": [
+        "simulated"
+      ],
+      "items": {
+        "enum": [
+          "simulated",
+          "real_card"
+        ],
+        "type": "string"
+      },
+      "maxItems": 1,
+      "minItems": 1,
+      "title": "Payment Modes",
+      "type": "array"
+    },
     "playlists": {
       "default": [],
       "items": {

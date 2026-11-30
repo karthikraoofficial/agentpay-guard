@@ -75,6 +75,11 @@ which become tabs at phone width:
   run's Consent link (`/consent#<token>`, ADR-0008). The visitor approves or declines as
   Asha, and the chat carries on with her answer, including a blocked approval's reason.
   At phone width the page switches to this tab while Asha must answer, and back after.
+  In F11, the real card journey, the phone opens Razorpay's test Checkout over the page
+  (`checkout.razorpay.com`, loaded on that press only). Card details go to Razorpay's own
+  frame, and the Guard asks Razorpay whether the card was registered. Violet cards in the
+  chat show the real Razorpay ids. `/demo` lists F11 only when the runner's `GET /status`
+  says `real_card`, and the home page never lists it.
 - **Guard inspector:** the latest Decision's Outcome, Reason codes, Policy pack version,
   Pack hash, Decision id and Audit record id. "What to notice" shows at the end.
 

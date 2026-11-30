@@ -105,9 +105,50 @@ class RailRefund(_Frozen):
     failure_code: str | None = None
 
 
+class CardRegistration(_Frozen):
+    """A Payer registering a card in the rail's own checkout page (#301, ADR-0035)."""
+
+    registration_id: str  # the rail's order
+    key_id: str  # the rail's public key id, which its checkout page needs
+    customer_ref: str
+    # What the rail charges to register the card: its own charge, never one of our Payments.
+    amount: Money
+    # Set once the Payer has finished: the rail's id for that charge, and the card's token.
+    charge_id: str | None = None
+    rail_token: RailToken | None = None
+
+
+class RailOrder(_Frozen):
+    """The rail's own order for a Payment, read back from the rail."""
+
+    order_id: str
+    status: str
+    amount: Money
+    notice_status: str | None
+    debit_after: datetime | None
+
+
 class RailUnavailable(Exception):
     """The rail call's outcome is unknown (timeout, 5xx). The charge may or may not exist, so
     the caller must not guess: it looks the charge up again by Payment id later."""
+
+
+class CardCheckout(Protocol):
+    """Registers a Payer's card through the rail's checkout page, for the hosted demo's
+    real card mode. A lost answer or an error raises `RailUnavailable`."""
+
+    def start(self, tenant_id: TenantId, idempotency_key: IdempotencyKey) -> CardRegistration:
+        """Begin a registration. The same Tenant and key find the one already begun."""
+        ...
+
+    def find(self, tenant_id: TenantId, registration_id: str) -> CardRegistration | None:
+        """The Tenant's registration as it stands, or None if it has none by that id."""
+        ...
+
+    def order_for(self, tenant_id: TenantId, payment_id: PaymentId) -> RailOrder | None:
+        """The rail's order for the Tenant's Payment, or None if the rail's search doesn't
+        list one (yet: a new order takes a while to appear)."""
+        ...
 
 
 class PaymentRail(Protocol):

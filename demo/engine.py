@@ -234,6 +234,20 @@ class ConsentView(BaseModel):
     reason_codes: list[str] | None = None
 
 
+class RegistrationView(BaseModel):
+    """A card being registered in Razorpay Checkout (#301, ADR-0035): what Checkout needs
+    to open (its key id is public), and afterwards the charge Razorpay made for it."""
+
+    registration_id: str  # the Razorpay order
+    key_id: str
+    customer_ref: str
+    amount: Money
+    # Set once the visitor has paid: Razorpay's charge, which is not a Payment, and the
+    # card token the Mandate is granted with.
+    charge_id: str | None = None
+    token_ref: str | None = None
+
+
 class Card(BaseModel):
     """What one step did, for the chat, the inspector and the CLI."""
 
@@ -262,6 +276,8 @@ class Card(BaseModel):
     # A one-time UPI Payer step (ADR-0034): the phone frame asks Asha for her UPI address
     # while it waits, and shows the Payment once she has approved or declined.
     upi: bool = False
+    # Real card mode's setup (#301): while it waits, the phone frame opens Checkout.
+    registration: RegistrationView | None = None
     # The step is waiting on the worker or a person: ask for the same step again.
     waiting: bool = False
     finished: bool = False
@@ -313,6 +329,11 @@ def _problem(response: httpx.Response) -> str:
 def needs_webhooks(scenario: Scenario) -> bool:
     """Whether the Scenario shows Tenant webhooks, which only the Demo runner receives."""
     return any(isinstance(step, WebhookStep) for step in scenario.steps)
+
+
+def needs_checkout(scenario: Scenario) -> bool:
+    """Whether a visitor must pay in Razorpay Checkout, which only a browser can open."""
+    return scenario.real_card
 
 
 def check_supported(scenario: Scenario, inbox: WebhookInbox | None = None) -> None:
@@ -375,6 +396,8 @@ class Run:
         # The run's one Review link: a Regenerate through it keeps it working, so every
         # reviewer step uses the link the visitor already has open.
         self._review_link: str | None = None
+        # Real card mode: the card registration, as last read (#301).
+        self._registration: RegistrationView | None = None
         self._rules: dict[str, list[RuleView]] = {}
         self._problems: list[str] = []
 
@@ -517,6 +540,8 @@ class Run:
             self.chain = body
         elif "refund_id" in body:  # before the Payment: a Refund names its Payment too
             self.refund = body
+        elif "rail_order_id" in body:  # the rail's order for the Payment, not the Payment
+            pass
         elif "payment_id" in body:
             self.payment = body
         elif "consent_request_id" in body and "status" in body:
@@ -574,6 +599,19 @@ class Run:
         step = "Grant a Mandate"
         key = self._key(0)
         setup = self.scenario.setup
+        rail_token = _rail_token(setup.card)
+        if self.scenario.real_card:
+            registered = await self._register_card(key)
+            if registered is None:
+                return Card(
+                    step=0,
+                    actor="payer",
+                    chat=[],
+                    call=None,
+                    registration=self._registration,
+                    waiting=True,
+                )
+            rail_token = registered
         payer = await self._post(
             step,
             "/v1/payers",
@@ -609,7 +647,7 @@ class Run:
                 "reference": "demo-consent",
                 "captured_at": _iso(agreed),
             },
-            "rail_token": _rail_token(setup.card),
+            "rail_token": rail_token,
         }
         mandate = await self._post(step, "/v1/mandates", mandate_body, f"{key}-mandate")
         self._note_ids(mandate)
@@ -624,7 +662,31 @@ class Run:
             call=Call(
                 kind="route", name="POST /v1/mandates", request=mandate_body, response=mandate
             ),
+            registration=self._registration,
         )
+
+    async def _register_card(self, key: str) -> Json | None:
+        """The Rail token of the card the visitor registered in Checkout, or None while
+        they haven't paid there yet. The first call begins the registration."""
+        step = "Add a card"
+        if self._registration is None:
+            body = await self._post(step, "/v1/demo/card-registrations", {}, f"{key}-card")
+        else:
+            path = f"/v1/demo/card-registrations/{self._registration.registration_id}"
+            response = await self._send(self._tenant, step, "GET", path)
+            if not response.is_success:
+                raise StepFailed(step, _problem(response))
+            body = _body(response)
+        token: Json | None = body["rail_token"]
+        self._registration = RegistrationView(
+            registration_id=body["registration_id"],
+            key_id=body["key_id"],
+            customer_ref=body["customer_ref"],
+            amount=body["amount"],
+            charge_id=body["charge_id"],
+            token_ref=None if token is None else token["token_ref"],
+        )
+        return token
 
     async def _pay_before(self, i: int, amount: Money, merchant: Merchant, key: str) -> None:
         """One Payment of the setup's history: ShopBot asks and pays through the same tools
