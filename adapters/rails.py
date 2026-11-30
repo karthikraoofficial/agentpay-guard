@@ -5,10 +5,11 @@ from datetime import timedelta
 
 from adapters.memory.rail import MockRail
 from adapters.memory.settling_rail import SettlingMockRail
+from adapters.razorpay.checkout import RazorpayCheckout
 from adapters.razorpay.rail import RazorpayRail
 from adapters.system_clock import SystemClock
 from core.domain.rails import RailName
-from core.ports import PaymentRail, UnitOfWork
+from core.ports import CardCheckout, PaymentRail, UnitOfWork
 from core.settings import Settings
 
 
@@ -16,6 +17,13 @@ def build_rails(settings: Settings, store: UnitOfWork | None = None) -> dict[Rai
     """Each reachable rail by name. `store` lets the hosted demo's mock rail find debits
     the worker made (#280)."""
     return {name: build_rail(name, settings, store) for name in sorted(settings.reachable_rails)}
+
+
+def build_card_checkout(settings: Settings) -> CardCheckout | None:
+    """Registers cards for the hosted demo's real card mode (#301), or None without Razorpay."""
+    if "razorpay" not in settings.reachable_rails:
+        return None
+    return RazorpayCheckout.from_settings(settings)
 
 
 def build_rail(name: RailName, settings: Settings, store: UnitOfWork | None = None) -> PaymentRail:

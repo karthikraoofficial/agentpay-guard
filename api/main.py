@@ -13,7 +13,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from adapters.gateways import build_gateway
 from adapters.otel.telemetry import OtelTelemetry
 from adapters.postgres.store import PostgresStore
-from adapters.rails import build_rails
+from adapters.rails import build_card_checkout, build_rails
 from adapters.system_clock import SystemClock
 from adapters.webhooks.secret_box import secret_box as build_secret_box
 from api import errors
@@ -21,6 +21,7 @@ from api.deps import Store
 from api.routes import (
     api_keys,
     audit,
+    card_registrations,
     consent_links,
     consent_requests,
     decisions,
@@ -39,7 +40,15 @@ from core.domain.parties import TenantId
 from core.domain.rails import RailName
 from core.model_spend import CappedGateway, daily_caps
 from core.policy.packs import load_active_pack
-from core.ports import Clock, ModelGateway, PaymentRail, SecretBox, Telemetry, Workflow
+from core.ports import (
+    CardCheckout,
+    Clock,
+    ModelGateway,
+    PaymentRail,
+    SecretBox,
+    Telemetry,
+    Workflow,
+)
 from core.rail_breaker import RailBreaker
 from core.rail_routing import RoutedRail
 from core.settings import Settings, get_settings
@@ -63,6 +72,7 @@ def create_app(
     rail: PaymentRail | None = None,
     rails: Mapping[RailName, PaymentRail] | None = None,
     secret_box: SecretBox | None = None,
+    card_checkout: CardCheckout | None = None,
 ) -> FastAPI:
     """Build the app from explicit settings, so tests need no global state. Without a
     store, it uses Postgres at `settings.database_url` (connecting on first use).
@@ -97,6 +107,7 @@ def create_app(
     # Only resolutions signal from here (best effort); the worker's relay starts workflows.
     app.state.workflow = workflow or TemporalWorkflow.from_settings(settings)
     app.state.secret_box = secret_box or build_secret_box(settings)
+    app.state.card_checkout = card_checkout or build_card_checkout(settings)
     reached: dict[RailName, PaymentRail] = dict(
         rails or ({settings.rail: rail} if rail else build_rails(settings, app.state.store))
     )
@@ -134,6 +145,8 @@ def create_app(
     if settings.demo_controls_tenant_id is not None:
         # Demo controls exist only for the configured Demo Tenant on the mock rail (ADR-0032).
         app.include_router(demo_controls.router)
+        # Real card mode (#301, ADR-0035): for the same Tenant, when Razorpay is reachable.
+        app.include_router(card_registrations.router)
     app.add_middleware(_LinkCors, origin=settings.web_origin)
 
     @app.get("/healthz", tags=["ops"])

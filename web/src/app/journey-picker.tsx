@@ -1,17 +1,24 @@
 import Link from "next/link";
 
-import { GROUPS, SCENARIOS, type Scenario } from "@/lib/scenarios";
+import { GROUPS, isRealCard, SCENARIOS, type Scenario } from "@/lib/scenarios";
 
 // Every journey, grouped A–H. With `onChoose` each is a button (the /demo page); without,
-// each links to /demo?scenario=<id> (the home page).
-export function JourneyPicker({ onChoose }: { onChoose?: (s: Scenario) => void }) {
+// each links to /demo?scenario=<id> (the home page). Real card journeys are listed only
+// with `realCard`, i.e. when the Demo runner reports Razorpay (#301).
+export function JourneyPicker({
+  onChoose,
+  realCard = false,
+}: {
+  onChoose?: (s: Scenario) => void;
+  realCard?: boolean;
+}) {
   if (SCENARIOS.length === 0) return <p>No journeys in this build.</p>;
   const box =
     "block w-full rounded-md border border-neutral-300 p-3 text-left hover:border-neutral-500 dark:border-neutral-700";
   return (
     <>
       {GROUPS.map((group) => {
-        const inGroup = SCENARIOS.filter((s) => s.group === group.id);
+        const inGroup = SCENARIOS.filter((s) => s.group === group.id && (realCard || !isRealCard(s)));
         return (
           <section key={group.id} className="flex flex-col gap-2">
             <h2 className="font-semibold">
@@ -27,6 +34,11 @@ export function JourneyPicker({ onChoose }: { onChoose?: (s: Scenario) => void }
                       <span className="font-medium">
                         {s.id}. {s.title}
                       </span>
+                      {isRealCard(s) && (
+                        <span className="ml-2 rounded-full border border-violet-600 px-2 py-0.5 text-xs text-violet-700 dark:text-violet-300">
+                          Real Razorpay test mode
+                        </span>
+                      )}
                       <span className="mt-1 block text-sm text-neutral-600 dark:text-neutral-400">{s.story}</span>
                     </>
                   );

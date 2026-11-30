@@ -110,7 +110,7 @@ Each journey has:
   - 🟢 **Ready in the code**: the product already handles it; the demo just needs a script for it.
   - 🟡 **Needs a demo control**: the product handles it, but showing it live needs either a "fast-forward the clock" button (for things that normally take minutes or hours) or a "make the bank fail" switch. These controls would work only on the demo account, on pretend money.
 
-There are 61 journeys in 8 groups.
+There are 62 journeys in 8 groups.
 
 ---
 
@@ -347,6 +347,11 @@ From ₹2,000 upwards, ShopBot must show the Guard what Asha asked for and what 
 **Guard's answer:** Allow, exactly as on a card. The Payment stays scheduled until Asha approves at the bank, then it is taken. Only her address's masked form is kept. Had she declined, or not answered within the 15-minute Payment window, the Payment would fail and the allow be released, never charged late.
 **Why it matters:** How Asha pays never changes the Guard's answer, and on UPI an Agent can't take money without her (ADR-0034). On the pretend bank, any address approves and `failure@mock` declines.
 
+### F11. Asha adds a real card through Razorpay ✅
+**Story:** Asha adds a card for ShopBot in Razorpay's own test Checkout. Razorpay charges ₹1 to register it. ShopBot is then allowed to buy her ₹1,250 grocery order, and it is booked as a real Razorpay order.
+**Guard's answer:** Allow, exactly as on the pretend bank. The Payment stays scheduled: the card shows the real order id and when Razorpay allows the debit, about 36 hours later. The run's permission lasts one day, so the Guard's check before the debit stops it, and the Payment fails with `MANDATE_EXPIRED`.
+**Why it matters:** It shows the Guard working on a real payment rail, in Razorpay's test mode. The ₹1 is Razorpay's charge and not one of our Payments. It is listed only where Razorpay is set up (ADR-0035), and real runs are limited per visitor and per hour.
+
 ---
 
 ## Group G: Disputes ("I never agreed to that")
@@ -470,12 +475,12 @@ Each type of complaint maps to the official card-network reason codes (Visa and 
 | C. Warning signs | 6 | 6 | 0 | 0 |
 | D. Cart check | 7 | 7 | 0 | 0 |
 | E. Asking Asha | 6 | 6 | 0 | 0 |
-| F. Paying | 10 | 10 | 0 | 0 |
+| F. Paying | 11 | 11 | 0 | 0 |
 | G. Disputes | 12 | 12 | 0 | 0 |
 | H. Refunds and proof | 8 | 8 | 0 | 0 |
-| **Total** | **61** | **61** | **0** | **0** |
+| **Total** | **62** | **62** | **0** | **0** |
 
-*Every ✅ journey is a Scenario. The original 4 command-line journeys became A1, E1, G1 and H1 (the numbered `--journey` was retired in #288); the catalogue added E2, E4, E5 and E6 (#276), B10, E3, F4, F5 and F7 (#280), H4 and H5 (#275), D5, F8, F9 and H6 (#281), B1 to B9 (#277), A2, D1 to D4 and D6 (#279), G1, G8, G9, G10, G12 and H7 (#283), G2 to G7 and G11 (#284), C2 to C6 (#278), F1, F2, F3 and F6 (#282), H2 and H3 (#285), with H1 moved from journey 4 to a Scenario, H8 (#286), D7 (#294), and F10 (#302).*
+*Every ✅ journey is a Scenario. The original 4 command-line journeys became A1, E1, G1 and H1 (the numbered `--journey` was retired in #288); the catalogue added E2, E4, E5 and E6 (#276), B10, E3, F4, F5 and F7 (#280), H4 and H5 (#275), D5, F8, F9 and H6 (#281), B1 to B9 (#277), A2, D1 to D4 and D6 (#279), G1, G8, G9, G10, G12 and H7 (#283), G2 to G7 and G11 (#284), C2 to C6 (#278), F1, F2, F3 and F6 (#282), H2 and H3 (#285), with H1 moved from journey 4 to a Scenario, H8 (#286), D7 (#294), F10 (#302), and F11 (#301).*
 
 **What this means for the build:**
 - **Every journey now has a Scenario.** The demo-only controls (ADR-0032) fast-forward Consent requests, Payment windows, Intent checks' usable age, notice periods, Dispute deadlines, Refund windows and Mock settle's delay, and the switches force failures.
@@ -486,7 +491,7 @@ Each type of complaint maps to the official card-network reason codes (Visa and 
 
 ## 7. Suggested demo playlists
 
-Nobody watches 61 journeys. Group them into playlists for different audiences. Each is a file in `demo/playlists/`: the 90-second pitch (#287), which the home page's "Try the demo" plays, with settle-now pressed in A1, E1 and G1 so it doesn't wait for the bank, and the four below it (#288). The `/demo` page lists them all and `/demo?playlist=<id>` plays one; `python -m demo --playlist <id>` plays one from the terminal. The lengths are rough: a journey that waits for Asha or a reviewer takes as long as they do.
+Nobody watches 62 journeys. Group them into playlists for different audiences. Each is a file in `demo/playlists/`: the 90-second pitch (#287), which the home page's "Try the demo" plays, with settle-now pressed in A1, E1 and G1 so it doesn't wait for the bank, and the four below it (#288). The `/demo` page lists them all and `/demo?playlist=<id>` plays one; `python -m demo --playlist <id>` plays one from the terminal. The lengths are rough: a journey that waits for Asha or a reviewer takes as long as they do.
 
 | Playlist | Length | Journeys | Story it tells |
 |---|---|---|---|

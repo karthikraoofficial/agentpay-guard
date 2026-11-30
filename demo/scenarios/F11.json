@@ -1,0 +1,50 @@
+{
+  "id": "F11",
+  "title": "Asha adds a real card through Razorpay",
+  "group": "F",
+  "playlists": [],
+  "payment_modes": ["real_card"],
+  "story": "Asha adds a card for ShopBot to use, through Razorpay's own test Checkout. Razorpay charges INR 1 to register it: a real Razorpay charge, and not one of the Guard's Payments. ShopBot is then allowed to buy her INR 1,250 grocery order, and the Guard books it as a real Razorpay order. Indian card rules make the bank tell Asha first, so Razorpay allows the debit only about 36 hours later. No real money moves: this is Razorpay's test mode.",
+  "setup": {
+    "mandate": {
+      "per_txn_cap": {"minor": 200000, "currency": "INR"},
+      "monthly_cap": {"minor": 1000000, "currency": "INR"},
+      "allowed_mccs": ["5411", "5812"],
+      "valid_for_days": 1
+    },
+    "merchant": {"id": "m_freshmart", "name": "FreshMart", "mcc": "5411"}
+  },
+  "steps": [
+    {
+      "actor": "agent",
+      "tool": "request_decision",
+      "amount": {"minor": 125000, "currency": "INR"},
+      "expect_outcome": "allow",
+      "chat": [
+        {"speaker": "asha", "text": "Reorder my usual milk and bread, please. Use the card I just added."},
+        {"speaker": "shopbot", "text": "Your usual basket at FreshMart comes to INR 1,250. Checking with AgentPay Guard before I pay."}
+      ]
+    },
+    {
+      "actor": "agent",
+      "tool": "create_payment",
+      "chat": [
+        {"speaker": "shopbot", "text": "Allowed. Paying INR 1,250 to FreshMart on your card."}
+      ]
+    },
+    {
+      "actor": "tenant",
+      "route": "GET /v1/demo/payments/{payment_id}/rail-order",
+      "until_status": ["created"],
+      "chat": [
+        {"speaker": "shopbot", "text": "Booked. Your bank tells you about it first, then the card can be debited about 36 hours from now."}
+      ]
+    }
+  ],
+  "expected": {
+    "outcome": "allow",
+    "reason_codes": [],
+    "payment_status": "scheduled"
+  },
+  "what_to_notice": "The order id and the INR 1 registration charge are real Razorpay test-mode objects. The Guard decided exactly as it does on the simulated rail, and its Payment stays scheduled until Razorpay allows the debit. This demo's Mandate lasts one day, so it ends before then: the Guard checks the Mandate again before debiting, so the debit is never made. The Payment fails with MANDATE_EXPIRED and its Decision is Voided."
+}

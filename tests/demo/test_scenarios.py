@@ -4,16 +4,25 @@ app, ends with its expected result (#273). This is the one place a journey is pr
 Each time a run waits, the test plays the worker and the people, as the demo CLI tests do.
 """
 
-import pytest
+from datetime import timedelta
 
+import pytest
+from pydantic import SecretStr
+
+from adapters.razorpay.rail import RazorpayRail
+from core.debits import run_debit_step
+from core.domain.decisions import DecisionId
+from core.domain.payments import PaymentId
 from core.ports import ModelSpendCapReached
 from demo.__main__ import main, run_scenario
-from demo.engine import Run, play
+from demo.engine import Card, Run, play
 from demo.scenario import Scenario, catalogue
+from tests.adapters.fake_razorpay import FakeRazorpay
+from tests.adapters.test_razorpay_rail import KEY_ID, KEY_SECRET
 from tests.api.conftest import Api
 from tests.conftest import make_settings
 from tests.demo.conftest import clients
-from tests.demo.operator import InboxSender, Operator, webhook_inbox
+from tests.demo.operator import InboxSender, Operator, demo_keys, webhook_inbox
 
 pytestmark = pytest.mark.anyio
 
@@ -28,11 +37,14 @@ def script_the_model(api: Api, scenario: Scenario) -> None:
 
 @pytest.mark.parametrize("scenario", SCENARIOS, ids=[s.id for s in SCENARIOS])
 async def test_each_scenario_ends_with_its_expected_result(
-    api: Api, keys: tuple[str, str], scenario: Scenario
+    api: Api, razorpay: FakeRazorpay, scenario: Scenario
 ) -> None:
+    # A real card Scenario plays against the fake Razorpay, its Checkout paid by the operator.
+    real = razorpay if scenario.real_card else None
+    keys = demo_keys(api, real)
     # The Demo Tenant's webhooks go to a receiver, as on the hosted demo (H8).
     inbox = webhook_inbox(api, keys[1])
-    operator = Operator(api, [], InboxSender(inbox))
+    operator = Operator(api, [], InboxSender(inbox), real)
     script_the_model(api, scenario)
     async with clients(api, keys) as (agent, tenant):
         # In CI the engine plays Asha; on the demo page a visitor does.
@@ -471,3 +483,86 @@ async def test_waiting_gives_up_and_says_on_what(api: Api, keys: tuple[str, str]
     assert code == 1
     assert out[-1].startswith("Failed at 'get_payment")
     assert out[-1].endswith("still waiting after 3 checks")
+
+
+async def play_f11(
+    api: Api, keys: tuple[str, str], razorpay: FakeRazorpay
+) -> tuple[Run, list[Card]]:
+    async with clients(api, keys) as (agent, tenant):
+        run = Run(catalogue()["F11"], agent=agent, tenant=tenant, now=api.clock.now)
+        return run, await play(run, wait=Operator(api, [], None, razorpay).wait, patience=20)
+
+
+async def test_f11_goes_from_checkout_to_a_scheduled_payment(
+    api: Api, real_keys: tuple[str, str], razorpay: FakeRazorpay
+) -> None:
+    _, cards = await play_f11(api, real_keys, razorpay)
+
+    asking, granted = cards[0], cards[1]
+    registration, order = razorpay.orders
+    assert asking.waiting and asking.registration is not None
+    assert asking.registration.registration_id == registration["id"]
+    assert asking.registration.charge_id is None
+    assert granted.registration is not None and granted.call is not None
+    [charge] = razorpay.payments[registration["id"]]
+    assert granted.registration.charge_id == charge["id"]
+    assert granted.call.response["rail_token"]["token_ref"] == charge["token_id"]
+    paid = next(c.call for c in cards if c.call and c.call.name == "create_payment")
+    assert (paid.response["status"], paid.response["rail"]) == ("scheduled", "razorpay")
+    assert paid.response["debit_after"] is not None
+    shown = cards[-1].call
+    assert shown is not None
+    assert shown.response["rail_order_id"] == order["id"]
+    assert shown.response["debit_after"] == paid.response["debit_after"]
+
+
+async def test_f11_waits_while_razorpays_search_doesnt_list_the_order(
+    api: Api, real_keys: tuple[str, str], razorpay: FakeRazorpay
+) -> None:
+    razorpay.receipts_listed = False
+    operator = Operator(api, [], None, razorpay)
+    async with clients(api, real_keys) as (agent, tenant):
+        run = Run(catalogue()["F11"], agent=agent, tenant=tenant, now=api.clock.now)
+        await run.next()
+        operator.wait()
+        for _ in range(3):  # the grant, the Decision and the Payment
+            await run.next()
+
+        looking = await run.next()
+        razorpay.receipts_listed = True
+        found = await run.next()
+
+    assert looking.waiting and looking.call is not None
+    assert looking.call.response["status"] == "not_listed"
+    assert found.finished and found.mismatches == []
+
+
+async def test_f11s_one_day_mandate_ends_before_razorpay_allows_the_debit(
+    api: Api, real_keys: tuple[str, str], razorpay: FakeRazorpay
+) -> None:
+    """So a demo run never reaches a real debit: the Payment fails and is Voided."""
+    run, _ = await play_f11(api, real_keys, razorpay)
+    assert run.payment is not None and run.decision is not None
+    api.clock.advance(timedelta(hours=36, minutes=6))
+    razorpay.now = int(api.clock.now().timestamp())
+    rail = RazorpayRail(KEY_ID, SecretStr(KEY_SECRET), transport=razorpay.transport())
+
+    run_debit_step(api.store, rail, api.clock, on_rail="razorpay")
+
+    tenant = api.tenants[-1]
+    with api.store.transaction(tenant) as tx:
+        payment = tx.get_payment(PaymentId(run.payment["payment_id"]))
+        void = tx.get_void(DecisionId(run.decision["decision_id"]))
+    assert payment is not None
+    assert (payment.status, payment.failure_code) == ("failed", "MANDATE_EXPIRED")
+    assert void is not None
+    assert not any(r.url.path.endswith("/recurring") for r in razorpay.requests)
+
+
+def test_the_cli_refuses_f11_which_needs_a_browser(capsys: pytest.CaptureFixture[str]) -> None:
+    keys = {"demo_agent_key": "apg_test_a", "demo_tenant_key": "apg_test_b"}
+
+    code = main(["--base-url", "http://localhost:8000", "--scenario", "F11"], make_settings(**keys))
+
+    assert code == 2
+    assert "Razorpay Checkout" in capsys.readouterr().err

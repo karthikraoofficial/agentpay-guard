@@ -16,9 +16,11 @@ from core.domain.webhooks import EVENT_ID_HEADER, SIGNATURE_HEADER, body, signat
 from core.settings import DemoRunnerSettings
 from demo_runner.__main__ import main
 from demo_runner.app import create_app
+from tests.adapters.fake_razorpay import FakeRazorpay
+from tests.adapters.test_razorpay_rail import KEY_SECRET
 from tests.api.conftest import Api
 from tests.demo.conftest import BASE_URL, transport_to
-from tests.demo.operator import RECEIVER, Operator, register_receiver
+from tests.demo.operator import RECEIVER, Operator, demo_keys, register_receiver
 
 pytestmark = pytest.mark.anyio
 
@@ -176,7 +178,7 @@ async def test_status_reports_a_rail_outage_and_is_briefly_cached(
         clock.at += 6
         during = (await client.get("/status")).json()
 
-    assert before == {"rail_outage": False, "outage_ends_at": None}
+    assert before == {"rail_outage": False, "outage_ends_at": None, "real_card": False}
     assert cached["rail_outage"] is False
     assert during["rail_outage"] is True
     assert during["outage_ends_at"] is not None
@@ -190,7 +192,7 @@ async def test_status_says_no_outage_when_the_api_cant_answer(
         answer = await client.get("/status")
 
     assert answer.status_code == 200
-    assert answer.json() == {"rail_outage": False, "outage_ends_at": None}
+    assert answer.json() == {"rail_outage": False, "outage_ends_at": None, "real_card": False}
 
 
 async def test_a_retried_next_returns_the_same_card_and_makes_one_decision(
@@ -551,3 +553,81 @@ async def play_through_as_asha(
         else:
             step += 1
     raise AssertionError(f"the run never finished: {cards[-1]}")
+
+
+async def test_status_offers_real_card_mode_only_with_razorpay(
+    api: Api, keys: tuple[str, str], razorpay: FakeRazorpay
+) -> None:
+    async with runner(api, keys) as client:
+        without = (await client.get("/status")).json()
+    async with runner(api, demo_keys(api, razorpay)) as client:
+        with_it = (await client.get("/status")).json()
+
+    assert (without["real_card"], with_it["real_card"]) == (False, True)
+
+
+async def test_a_real_card_run_cant_start_without_razorpay(api: Api, keys: tuple[str, str]) -> None:
+    async with runner(api, keys) as client:
+        refused = await start(client, "F11")
+
+    assert (refused.status_code, refused.json()["code"]) == (409, "REAL_MODE_OFF")
+
+
+async def test_f11_plays_through_the_runner(
+    api: Api, real_keys: tuple[str, str], razorpay: FakeRazorpay
+) -> None:
+    async with runner(api, real_keys) as client:
+        run_id = (await start(client, "F11")).json()["run_id"]
+        cards = await play_through(client, run_id, Operator(api, [], None, razorpay))
+        verified = (await client.post(f"/runs/{run_id}/verify")).json()
+
+    assert cards[0]["waiting"] and cards[0]["registration"]["key_id"].startswith("rzp_test_")
+    assert cards[-1]["mismatches"] == []
+    assert verified["chain"]["clean"] is True
+    assert KEY_SECRET not in json.dumps(cards)
+
+
+@pytest.mark.parametrize(
+    "limit", ["demo_runner_real_runs_per_ip_per_hour", "demo_runner_real_runs_per_hour"]
+)
+async def test_real_card_runs_are_limited_per_hour(
+    api: Api, real_keys: tuple[str, str], limit: str
+) -> None:
+    seconds = Seconds()
+    settings: dict[str, Any] = {
+        "seconds": seconds,
+        "demo_runner_real_runs_per_ip_per_hour": 2,
+        "demo_runner_real_runs_per_hour": 2,
+        limit: 1,
+    }
+    async with runner(api, real_keys, **settings) as client:
+        first = await start(client, "F11")
+        seconds.at += 600
+        refused = await start(client, "F11")
+        simulated = await start(client, "A1")
+        seconds.at += 3001
+        allowed_again = await start(client, "F11")
+
+    assert first.status_code == 201, first.text
+    assert (refused.status_code, refused.json()["code"]) == (429, "TOO_MANY_REAL_RUNS")
+    assert refused.headers["Retry-After"] == "3000"
+    assert simulated.status_code == 201
+    assert allowed_again.status_code == 201
+
+
+async def test_the_per_ip_limit_on_real_runs_leaves_other_visitors_alone(
+    api: Api, real_keys: tuple[str, str]
+) -> None:
+    app = create_app(
+        runner_settings(real_keys, demo_runner_real_runs_per_ip_per_hour=1),
+        transport=transport_to(api),
+        now=api.clock.now,
+        seconds=Seconds(),
+    )
+    codes = []
+    for ip in ("203.0.113.1", "203.0.113.1", "203.0.113.2"):
+        browser = httpx.ASGITransport(app=app, client=(ip, 50000))
+        async with httpx.AsyncClient(transport=browser, base_url="http://runner.test") as client:
+            codes.append((await start(client, "F11")).status_code)
+
+    assert codes == [201, 429, 201]

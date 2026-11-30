@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { openCheckout } from "@/lib/razorpay-checkout";
 import { OUTCOME_TEXT, reasonText } from "@/lib/reason-codes";
 import { FACT_TEXT } from "@/lib/review-api";
 import {
@@ -66,7 +67,9 @@ const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve
 function failureText(failure: Failure): string {
   switch (failure.kind) {
     case "busy":
-      return `The demo is busy. Try again in ${failure.seconds} seconds.`;
+      return failure.seconds > 120
+        ? `The demo is busy. Try again in ${Math.ceil(failure.seconds / 60)} minutes.`
+        : `The demo is busy. Try again in ${failure.seconds} seconds.`;
     case "gone":
       return "This run has ended (it expired, or the demo restarted). Start it again.";
     case "failed":
@@ -209,7 +212,7 @@ function Studio() {
       const card = answer.data;
       if (!card.waiting) {
         // Asha has answered: at phone width, go back to the chat, which carries on.
-        if (card.actor === "payer" && window.matchMedia("(max-width: 767px)").matches) setPane("chat");
+        if ((card.actor === "payer" || card.registration) && window.matchMedia("(max-width: 767px)").matches) setPane("chat");
         const cards = [...(current.current?.cards ?? []), card];
         update(gen, { cards, next: r.next + 1, busy: false, waiting: null });
         if (card.finished) update(gen, { playing: false });
@@ -224,7 +227,7 @@ function Studio() {
       }
       update(gen, { waiting: card });
       // Asha answers on her phone: at phone width, show it.
-      if (card.link && window.matchMedia("(max-width: 767px)").matches) setPane("phone");
+      if ((card.link || card.registration) && window.matchMedia("(max-width: 767px)").matches) setPane("phone");
       if (polls >= (card.actor === "payer" ? HUMAN_POLLS : MAX_POLLS)) break;
       await sleep(POLL_MS);
       if (gen !== generation.current) return false;
@@ -280,7 +283,7 @@ function Studio() {
   const decision = [...run.cards].reverse().find((c) => c.decision)?.decision ?? null;
   // The latest Payer step: still waiting on Asha, or answered.
   const asking =
-    [...run.cards, ...(run.waiting ? [run.waiting] : [])].reverse().find((c) => c.link || c.upi) ?? null;
+    [...run.cards, ...(run.waiting ? [run.waiting] : [])].reverse().find((c) => c.link || c.upi || c.registration) ?? null;
 
   return (
     <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 px-4 py-6">
@@ -400,6 +403,17 @@ function Picker({
   onChoose: (s: Scenario) => void;
   onPlaylist: (p: Playlist) => void;
 }) {
+  // Real card journeys are listed only once the runner says Razorpay is set up (#301).
+  const [realCard, setRealCard] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void demoStatus().then((status) => {
+      if (live) setRealCard(status.real_card);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-10">
       <header className="flex flex-col gap-2">
@@ -441,7 +455,7 @@ function Picker({
           </ul>
         </section>
       )}
-      <JourneyPicker onChoose={onChoose} />
+      <JourneyPicker onChoose={onChoose} realCard={realCard} />
     </main>
   );
 }
@@ -508,6 +522,11 @@ function Chat({
           ))}
           {card.call && <CallCard card={card} />}
           {typeof card.call?.response.tampered_seq === "number" && <TamperResult response={card.call.response} />}
+          {card.registration && <RegistrationCharge registration={card.registration} />}
+          {card.call && "rail_order_id" in card.call.response && <RailOrder order={card.call.response} />}
+          {card.call?.name === "create_payment" && card.call.response.rail === "razorpay" && (
+            <RealPayment payment={card.call.response} />
+          )}
           {card.refused && <Refused code={card.refused} />}
           {card.intent && <CartCheck intent={card.intent} />}
           {card.dispute && <DisputeCard dispute={card.dispute} />}
@@ -542,7 +561,11 @@ function Chat({
       )}
       {waiting && !waiting.fast_forward && (
         <li className="text-sm text-neutral-500" aria-live="polite">
-          {waiting.actor === "payer"
+          {waiting.registration
+            ? "Waiting for Asha to add her card in Razorpay Checkout, on her phone…"
+            : waiting.call && "rail_order_id" in waiting.call.response
+            ? "Waiting for Razorpay to list the order (about 25 seconds)…"
+            : waiting.actor === "payer"
             ? "Waiting for Asha to approve or decline on her phone…"
             : waiting.actor === "reviewer"
               ? "Waiting for the reviewer to sign off or regenerate in the dispute viewer…"
@@ -834,7 +857,16 @@ function Phone({
   return (
     <div className="mx-auto flex aspect-[9/16] w-full max-w-[300px] flex-col overflow-hidden rounded-[2rem] border-4 border-neutral-800 p-2 dark:border-neutral-300">
       <div className="mx-auto mb-2 h-1.5 w-16 shrink-0 rounded-full bg-neutral-300 dark:bg-neutral-700" />
-      {card?.upi && card.waiting ? (
+      {card?.registration ? (
+        card.waiting ? (
+          <CheckoutPrompt key={card.registration.registration_id} registration={card.registration} />
+        ) : (
+          <div className="m-auto flex flex-col gap-2 p-2 text-center text-sm">
+            <p className="font-semibold">Card added</p>
+            <p className="text-xs break-all text-neutral-500">{card.registration.token_ref}</p>
+          </div>
+        )
+      ) : card?.upi && card.waiting ? (
         <UpiPrompt busy={busy} onAnswer={onUpi} />
       ) : card?.upi && card.call ? (
         <UpiAnswer payment={card.call.response} />
@@ -852,6 +884,85 @@ function Phone({
       ) : (
         <p className="m-auto text-center text-sm text-neutral-500">Nothing on the phone yet.</p>
       )}
+    </div>
+  );
+}
+
+// Asha adds her card in Razorpay's own test Checkout (#301). The run polls until Razorpay
+// says it is registered, so closing Checkout and opening it again is safe.
+function CheckoutPrompt({ registration }: { registration: NonNullable<Card["registration"]> }) {
+  const [state, setState] = useState<"idle" | "paid" | "blocked">("idle");
+  return (
+    <div className="m-auto flex w-full flex-col gap-3 p-2 text-sm">
+      <p className="text-center font-semibold">Add a card for ShopBot?</p>
+      <p>
+        Razorpay charges {money(registration.amount)} in test mode to register it. Use the test card
+        4718 6091 0820 4366, any future date and any CVV. Never a real card.
+      </p>
+      <button
+        type="button"
+        disabled={state === "paid"}
+        onClick={() =>
+          void openCheckout(registration, () => setState("paid")).then((opened) => {
+            if (!opened) setState("blocked");
+          })
+        }
+        className="rounded-md bg-violet-700 px-3 py-1.5 text-white disabled:opacity-40"
+      >
+        {state === "paid" ? "Waiting for Razorpay…" : "Open Razorpay Checkout"}
+      </button>
+      {state === "blocked" && <p role="alert">Razorpay Checkout didn&apos;t load. Try again.</p>}
+      <p className="text-xs break-all text-neutral-500">{registration.registration_id}</p>
+    </div>
+  );
+}
+
+const REAL_BOX = "rounded-md border border-violet-300 bg-violet-50 p-2 text-sm dark:border-violet-800 dark:bg-violet-950";
+
+const money = (m: { minor: number; currency: string }) => `${m.currency} ${(m.minor / 100).toFixed(2)}`;
+
+const istTime = (iso: string) =>
+  `${new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })} IST`;
+
+function RegistrationCharge({ registration }: { registration: NonNullable<Card["registration"]> }) {
+  return (
+    <div className={REAL_BOX}>
+      <p className="font-semibold">
+        Real Razorpay charge: {money(registration.amount)}, not one of our Payments
+      </p>
+      <p>
+        Razorpay takes it to register the card. The Guard made no Decision or Payment for it, and
+        records none.
+      </p>
+      <p className="font-mono text-xs break-all">
+        {registration.charge_id} · {registration.registration_id} · {registration.token_ref}
+      </p>
+    </div>
+  );
+}
+
+function RealPayment({ payment }: { payment: Json }) {
+  return (
+    <div className={REAL_BOX}>
+      <p className="font-semibold">Booked on Razorpay (test mode), not debited yet</p>
+      {typeof payment.debit_after === "string" && (
+        <p>Razorpay allows the debit only from {istTime(payment.debit_after)}.</p>
+      )}
+    </div>
+  );
+}
+
+function RailOrder({ order }: { order: Json }) {
+  return (
+    <div className={REAL_BOX}>
+      <p className="font-semibold">
+        Real Razorpay order: <span className="font-mono text-xs break-all">{String(order.rail_order_id)}</span>
+      </p>
+      <p>
+        Status {String(order.status)}
+        {order.notice_status ? `, Pre-debit notice ${String(order.notice_status)}` : ""}.
+        {typeof order.debit_after === "string" && ` Debit allowed from ${istTime(order.debit_after)}.`}
+      </p>
     </div>
   );
 }

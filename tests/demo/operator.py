@@ -7,8 +7,12 @@ import re
 from collections.abc import Mapping
 from datetime import timedelta
 
+from pydantic import SecretStr
+
 from adapters.memory.rail import MockRail
 from adapters.memory.settling_rail import SettlingMockRail
+from adapters.razorpay.checkout import RazorpayCheckout
+from adapters.razorpay.rail import RazorpayRail
 from api.admin import create_tenant
 from core.debits import run_debit_step
 from core.demo_switches import switchable_writer
@@ -20,6 +24,8 @@ from core.ports import WebhookSender
 from core.reconcile import sweep
 from core.relay import relay_once
 from demo.webhook_inbox import BadSignature, WebhookInbox
+from tests.adapters.fake_razorpay import FakeRazorpay
+from tests.adapters.test_razorpay_rail import KEY_ID, KEY_SECRET
 from tests.api.conftest import Api, tenant_webhooks
 from tests.conftest import make_settings
 
@@ -73,12 +79,19 @@ def stand_in_writer(tenant_id: TenantId, bundle: EvidenceBundle) -> ModelNarrati
 class Operator:
     """Everything outside the CLI: the worker, the Payer and the reviewer."""
 
-    def __init__(self, api: Api, out: list[str], sender: WebhookSender | None = None) -> None:
+    def __init__(
+        self,
+        api: Api,
+        out: list[str],
+        sender: WebhookSender | None = None,
+        razorpay: FakeRazorpay | None = None,
+    ) -> None:
         self.api = api
         self.out = out
         self.sender = sender
         self.used: set[str] = set()
         self.waits = 0
+        self.razorpay = razorpay
 
     def _links(self, label: str) -> list[str]:
         tokens = []
@@ -90,6 +103,10 @@ class Operator:
 
     def wait(self) -> None:
         self.waits += 1
+        if self.razorpay is not None:  # the visitor pays in Checkout
+            for order in self.razorpay.orders:
+                if "agentpay_card_registration" in order["notes"] and order["status"] == "created":
+                    self.razorpay.complete_checkout(order["id"])
         api = self.api
         for token in self._links("Consent link"):
             self.used.add(token)
@@ -111,10 +128,10 @@ class Operator:
         api.clock.advance(timedelta(seconds=30))
         demo = api.client.app.state.settings.demo_controls_tenant_id  # type: ignore[attr-defined]
         demo_tenant = None if demo is None else TenantId(demo)
-        run_debit_step(api.store, SettlingMockRail(api.store), api.clock, demo_tenant)
-        sweep(
-            api.store, SettlingMockRail(api.store), api.clock, SETTLE_AFTER, demo_tenant=demo_tenant
-        )
+        # Each rail has its own pass (ADR-0033); only the mock rail's runs here.
+        mock = SettlingMockRail(api.store)
+        run_debit_step(api.store, mock, api.clock, demo_tenant, on_rail="mock")
+        sweep(api.store, mock, api.clock, SETTLE_AFTER, "mock", demo_tenant)
         relay_once(
             api.store, api.workflow, api.clock, tenant_webhooks(api.store, api.clock, self.sender)
         )
@@ -131,19 +148,36 @@ class Operator:
                 assert built in ("built", "already_built", "closed"), built
 
 
-def demo_keys(api: Api) -> tuple[str, str]:
+def demo_keys(api: Api, razorpay: FakeRazorpay | None = None) -> tuple[str, str]:
     """Serve as the hosted demo does (mock settle, the mock notice period, Demo controls
-    for this Tenant), and make the Demo Tenant: its agent key and tenant key."""
+    for this Tenant), and make the Demo Tenant: its agent key and tenant key. With
+    `razorpay`, the deployment reaches the fake Razorpay too (real card mode, #301)."""
     tenant_id, agent_key, tenant_key = create_tenant(api.store, "Demo", live=False, clock=api.clock)
     api.tenants.append(tenant_id)
     api.rail = MockRail(
         notice=NOTICE, clock=api.clock, debits=SettlingMockRail(api.store).get_charge
     )
-    api.use_settings(
-        make_settings(
-            mock_settle_after_seconds=int(SETTLE_AFTER.total_seconds()),
-            mock_notice_seconds=int(NOTICE.total_seconds()),
-            demo_controls_tenant_id=tenant_id,
-        )
+    settings = make_settings(
+        mock_settle_after_seconds=int(SETTLE_AFTER.total_seconds()),
+        mock_notice_seconds=int(NOTICE.total_seconds()),
+        demo_controls_tenant_id=tenant_id,
+    )
+    if razorpay is None:
+        api.use_settings(settings)
+        return agent_key, tenant_key
+    razorpay.now = int(api.clock.now().timestamp())
+    secret = SecretStr(KEY_SECRET)
+    transport = razorpay.transport()
+    api.use_rails(
+        settings.model_copy(
+            update={
+                "rails": ("mock", "razorpay"),
+                "razorpay_key_id": KEY_ID,
+                "razorpay_key_secret": secret,
+                "razorpay_webhook_secret": SecretStr("whsec_test"),
+            }
+        ),
+        {"mock": api.rail, "razorpay": RazorpayRail(KEY_ID, secret, transport=transport)},
+        card_checkout=RazorpayCheckout(KEY_ID, secret, transport=transport),
     )
     return agent_key, tenant_key

@@ -17,6 +17,7 @@ export type Scenario = {
   title: string;
   group: string;
   playlists: string[];
+  payment_modes?: ("simulated" | "real_card")[];
   story: string;
   steps: unknown[];
   what_to_notice: string;
@@ -26,6 +27,9 @@ export const SCENARIOS: Scenario[] = (data as { scenarios: Scenario[] }).scenari
   ...s,
   playlists: s.playlists ?? [],
 }));
+
+// Plays on a real card through Razorpay test mode: offered only when the API reaches it.
+export const isRealCard = (s: Scenario) => s.payment_modes?.includes("real_card") ?? false;
 
 // The groups in docs/demo-journeys.md.
 export const GROUPS: { id: string; name: string }[] = [

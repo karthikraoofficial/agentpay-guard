@@ -52,6 +52,16 @@ export type Card = {
   // A one-time UPI Payer step (ADR-0034): while it waits, the phone asks Asha for her UPI
   // address; afterwards `call.response` is the Payment, with the address masked.
   upi: boolean;
+  // Real card mode's setup (#301): what Razorpay Checkout needs to open, and once Asha has
+  // paid in it, Razorpay's own charge (not a Payment) and the card token.
+  registration: {
+    registration_id: string;
+    key_id: string;
+    customer_ref: string;
+    amount: { minor: number; currency: string };
+    charge_id: string | null;
+    token_ref: string | null;
+  } | null;
   waiting: boolean;
   finished: boolean;
   mismatches: string[];
@@ -181,9 +191,10 @@ export function verifyRun(runId: string): Promise<Result<Verification>> {
   return post(`/runs/${encodeURIComponent(runId)}/verify`, {});
 }
 
-export type DemoStatus = { rail_outage: boolean; outage_ends_at: string | null };
+export type DemoStatus = { rail_outage: boolean; outage_ends_at: string | null; real_card: boolean };
 
-// For the banner. Any failure reads as no outage: the page itself still works.
+// For the banner, and whether real card journeys are offered. Any failure reads as no
+// outage and no real mode: the page itself still works.
 export async function demoStatus(): Promise<DemoStatus> {
   try {
     const response = await fetch(`${RUNNER_URL}/status`, { cache: "no-store" });
@@ -191,5 +202,5 @@ export async function demoStatus(): Promise<DemoStatus> {
   } catch {
     // no banner
   }
-  return { rail_outage: false, outage_ends_at: null };
+  return { rail_outage: false, outage_ends_at: null, real_card: false };
 }

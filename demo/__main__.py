@@ -3,7 +3,8 @@
 `--scenario <id>` plays one Scenario from the catalogue (demo/scenarios/), and
 `--playlist <id>` plays a playlist (demo/playlists/) journey by journey, stopping at the
 first that doesn't end as expected. Both go through the step engine the Demo runner uses.
-H8 (Tenant webhooks) needs the Demo runner's receiver, so the CLI refuses it.
+H8 (Tenant webhooks) needs the Demo runner's receiver, and F11 needs a browser for Razorpay
+Checkout, so the CLI refuses both.
 
 The Demo Tenant's keys come from settings (AGENTPAY_DEMO_AGENT_KEY and
 AGENTPAY_DEMO_TENANT_KEY), never from the command line, and are never printed. The
@@ -67,6 +68,14 @@ def main(argv: Sequence[str] | None = None, settings: Settings | None = None) ->
             print(
                 f"Scenario {scenario.id} shows Tenant webhooks, which only the Demo runner "
                 "receives: play it on the web app's /demo page.",
+                file=sys.stderr,
+            )
+            return 2
+
+        if engine.needs_checkout(scenario):
+            print(
+                f"Scenario {scenario.id} needs a card paid in Razorpay Checkout, which opens "
+                "only in a browser: play it on the web app's /demo page.",
                 file=sys.stderr,
             )
             return 2
