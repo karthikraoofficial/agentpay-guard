@@ -354,7 +354,7 @@ From ₹2,000 upwards, ShopBot must show the Guard what Asha asked for and what 
 
 ### F12. Asha pays by real UPI through Razorpay ✅
 **Story:** F10 again, but through Razorpay's own test mode. ShopBot is allowed to buy Asha's ₹1,250 grocery order, she gives a UPI address on her phone, and Razorpay takes the payment. Later the wallet app refunds ₹500 of it.
-**Guard's answer:** Allow, exactly as on the pretend bank. The Payment and the Refund each show their real Razorpay id, and each settles only when Razorpay's signed webhook says so (the refund's takes about half a minute).
+**Guard's answer:** Allow, exactly as on the pretend bank. The Payment and the Refund each show their real Razorpay id, and each settles only when Razorpay says so, in a signed webhook or when the Guard asks it (the refund's webhook takes about half a minute).
 **Why it matters:** The one journey that is real from end to end: the Decision, the collect request, the capture and the refund. Only Razorpay's two test addresses are taken, so a visitor's own never leaves us. If she declines here, the run ends at the failed Payment and says so. It is listed only where Razorpay is set up, and real runs are limited.
 
 ### F13. Asha declines a real UPI payment ✅

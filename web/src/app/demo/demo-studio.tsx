@@ -973,8 +973,8 @@ function RealUpi({ response }: { response: Json }) {
       <p>
         Status {String(response.status)}
         {typeof response.failure_code === "string" && ` (${response.failure_code})`}.
-        {response.status === "scheduled" && " Razorpay's signed webhook says how it ends."}
-        {response.status === "pending" && " Razorpay's signed webhook settles it, in about half a minute."}
+        {response.status === "scheduled" && " Razorpay tells the Guard how it ends."}
+        {response.status === "pending" && " Razorpay tells the Guard when it is done, in about half a minute."}
       </p>
     </div>
   );
@@ -1055,7 +1055,7 @@ function UpiPrompt({
   );
 }
 
-// On Razorpay the collect only asks: whether it was approved comes later, by webhook.
+// On Razorpay the collect only asks: whether it was approved comes later.
 function UpiAnswer({ payment, real }: { payment: Json; real: boolean }) {
   const failed = payment.status === "failed";
   return (
