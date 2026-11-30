@@ -136,8 +136,9 @@ def test_a_captured_upi_payment_refunds(
     fake: FakeRazorpay, rail: RazorpayRail, status: str
 ) -> None:
     fake.refund_status = status
-    collect(rail)
+    asked = collect(rail)
 
-    refund = rail.refund(TENANT, PAYMENT, RefundId("rfd_1"), AMOUNT, IdempotencyKey("r"))
+    paid = asked.rail_payment_id
+    refund = rail.refund(TENANT, PAYMENT, paid, RefundId("rfd_1"), AMOUNT, IdempotencyKey("r"))
 
     assert refund.status == status

@@ -60,7 +60,7 @@ def test_a_refund_of_a_debited_charge_is_processed_at_once() -> None:
     rail = MockRail()
     pid = _debited(rail)
 
-    refund = rail.refund(TENANT, pid, RefundId("rfd_1"), AMOUNT, IdempotencyKey("r1"))
+    refund = rail.refund(TENANT, pid, "pay", RefundId("rfd_1"), AMOUNT, IdempotencyKey("r1"))
 
     assert refund.status == "processed"
     assert refund.rail_refund_id
@@ -71,11 +71,11 @@ def test_asking_again_for_the_same_refund_never_refunds_twice() -> None:
     rail = MockRail()
     pid = _debited(rail)
     half = Money(minor=AMOUNT.minor // 2, currency=AMOUNT.currency)
-    first = rail.refund(TENANT, pid, RefundId("rfd_1"), half, IdempotencyKey("r1"))
+    first = rail.refund(TENANT, pid, "pay", RefundId("rfd_1"), half, IdempotencyKey("r1"))
 
-    again = rail.refund(TENANT, pid, RefundId("rfd_1"), half, IdempotencyKey("r1"))
+    again = rail.refund(TENANT, pid, "pay", RefundId("rfd_1"), half, IdempotencyKey("r1"))
     # Had the repeat refunded again, the charge would be used up and this would fail.
-    rest = rail.refund(TENANT, pid, RefundId("rfd_2"), half, IdempotencyKey("r2"))
+    rest = rail.refund(TENANT, pid, "pay", RefundId("rfd_2"), half, IdempotencyKey("r2"))
 
     assert again == first
     assert rest.status == "processed"
@@ -86,11 +86,12 @@ def test_refunds_never_return_more_than_the_charge_in_all() -> None:
     rail = MockRail()
     pid = _debited(rail)
     part = Money(minor=AMOUNT.minor - 100, currency=AMOUNT.currency)
-    rail.refund(TENANT, pid, RefundId("rfd_1"), part, IdempotencyKey("r1"))
+    rail.refund(TENANT, pid, "pay", RefundId("rfd_1"), part, IdempotencyKey("r1"))
 
     over = rail.refund(
         TENANT,
         pid,
+        "pay",
         RefundId("rfd_2"),
         Money(minor=101, currency=AMOUNT.currency),
         IdempotencyKey("r2"),
@@ -98,6 +99,7 @@ def test_refunds_never_return_more_than_the_charge_in_all() -> None:
     rest = rail.refund(
         TENANT,
         pid,
+        "pay",
         RefundId("rfd_3"),
         Money(minor=100, currency=AMOUNT.currency),
         IdempotencyKey("r3"),
@@ -109,7 +111,7 @@ def test_refunds_never_return_more_than_the_charge_in_all() -> None:
 
 def test_a_refund_of_a_charge_the_rail_never_made_fails() -> None:
     refund = MockRail().refund(
-        TENANT, PaymentId("pmt_unknown"), RefundId("rfd_1"), AMOUNT, IdempotencyKey("r1")
+        TENANT, PaymentId("pmt_unknown"), None, RefundId("rfd_1"), AMOUNT, IdempotencyKey("r1")
     )
 
     assert refund.status == "failed"

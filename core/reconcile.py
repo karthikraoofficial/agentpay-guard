@@ -134,7 +134,11 @@ def _sweep_refunds(
     errors = 0
     for tenant_id, payment_id, refund_id in due:
         try:
-            answer = rail.get_refund(tenant_id, payment_id, refund_id)
+            with store.transaction(tenant_id) as tx:
+                payment = tx.get_payment(payment_id)
+            if payment is None:
+                raise LookupError(f"Refund {refund_id} has no Payment {payment_id}")
+            answer = rail.get_refund(tenant_id, payment_id, payment.rail_payment_id, refund_id)
             with store.transaction(tenant_id) as tx:
                 refund = tx.lock_refund(refund_id)
                 if refund is None:

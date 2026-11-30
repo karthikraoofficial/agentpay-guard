@@ -221,17 +221,25 @@ class PaymentRail(Protocol):
         self,
         tenant_id: TenantId,
         payment_id: PaymentId,
+        rail_payment_id: str | None,
         refund_id: RefundId,
         amount: Money,
         idempotency_key: IdempotencyKey,
     ) -> RailRefund:
-        """Return `amount` of a Payment's charge. Keyed by our Refund id, so asking again for
+        """Return `amount` of a Payment's charge, which the rail knows as
+        `rail_payment_id`. The rail goes by that id, never by a search that may not list a
+        new charge yet (#333); None means no debit was made, so there is nothing to
+        return. Keyed by our Refund id, so asking again for
         the same Refund never refunds twice. A refusal comes back as `failed`; an unknown
         outcome raises `RailUnavailable`."""
         ...
 
     def get_refund(
-        self, tenant_id: TenantId, payment_id: PaymentId, refund_id: RefundId
+        self,
+        tenant_id: TenantId,
+        payment_id: PaymentId,
+        rail_payment_id: str | None,
+        refund_id: RefundId,
     ) -> RailRefund | None:
         """A Refund of a Payment as the rail sees it now, or None if the rail has none by
         that id."""

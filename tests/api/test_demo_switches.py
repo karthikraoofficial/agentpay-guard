@@ -8,11 +8,16 @@ from typing import Any
 
 import pytest
 
+from adapters.memory.rail import MockRail
 from adapters.memory.settling_rail import SettlingMockRail
-from core.demo_switches import switchable_writer
+from core.demo_switches import SwitchedRail, switchable_writer
 from core.domain.evidence import EvidenceBundle
+from core.domain.money import Money
 from core.domain.parties import TenantId
+from core.domain.payments import PaymentId
+from core.domain.refunds import RefundId
 from core.evidence import ModelNarrative
+from core.ports import IdempotencyKey
 from core.reconcile import sweep
 from tests.api.conftest import Api
 from tests.api.test_demo_controls import SMALL, Demo, _grant
@@ -240,3 +245,27 @@ def test_ai_off_gives_a_template_narrative(demo: Demo) -> None:
 
     assert calls == ["dsp_1"]  # no model call
     assert written.claims is None
+
+
+def test_the_switches_pass_the_rails_own_payment_id_on(demo: Demo) -> None:
+    """A rail goes by it to refund (#333), so a wrapper must not drop it."""
+    asked: list[str | None] = []
+
+    class Recording(MockRail):
+        def get_refund(self, tenant_id: Any, payment_id: Any, rail_payment_id: Any, *rest: Any):  # type: ignore[no-untyped-def]
+            asked.append(rail_payment_id)
+            return super().get_refund(tenant_id, payment_id, rail_payment_id, *rest)
+
+        def refund(self, tenant_id: Any, payment_id: Any, rail_payment_id: Any, *rest: Any):  # type: ignore[no-untyped-def]
+            asked.append(rail_payment_id)
+            return super().refund(tenant_id, payment_id, rail_payment_id, *rest)
+
+    store, clock = demo.api.store, demo.api.clock
+    rail = SwitchedRail(Recording(), store, demo.tenant_id, clock, timedelta(minutes=1))
+    amount = Money(minor=100, currency="INR")
+    payment_id, refund_id = PaymentId("pmt_1"), RefundId("rfd_1")
+
+    rail.refund(demo.tenant_id, payment_id, "pay_1", refund_id, amount, IdempotencyKey("k"))
+    rail.get_refund(demo.tenant_id, payment_id, "pay_1", refund_id)
+
+    assert asked == ["pay_1"] * 3

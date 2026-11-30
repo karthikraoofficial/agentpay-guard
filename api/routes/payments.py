@@ -446,7 +446,7 @@ def create_refund(
     key: IdemKey,
 ) -> Response:
     fingerprint = request_hash(request, body)
-    made: list[Refund] = []
+    made: list[tuple[Refund, str | None]] = []
 
     def write(read_at: datetime) -> tuple[int, RefundOut]:
         now = decision_time(read_at)
@@ -482,16 +482,18 @@ def create_refund(
         _fail_fast(breaker, clock)  # last, so only a request that would reach the rail tries
         ref = PackRef(id=pack.pack.id, version=pack.pack.version, hash=pack.hash)
         refund = request_refund(tx, payment, body.amount, body.reason, ref, now)
-        made.append(refund)
+        made.append((refund, payment.rail_payment_id))
         return 201, _refund_out(refund)
 
     with store.transaction(tenant) as tx:
         first = run_idempotent(tx, key, fingerprint, clock, write)
     if not made:
         return first
-    refund = made[0]
+    refund, rail_payment_id = made[0]
     try:
-        answer = rail.refund(tenant, refund.payment_id, refund.refund_id, refund.amount, key)
+        answer = rail.refund(
+            tenant, refund.payment_id, rail_payment_id, refund.refund_id, refund.amount, key
+        )
     except RailUnavailable:
         # Unclear: the rail may have refunded. The Refund stays pending, to be asked about
         # again by its id (#209).

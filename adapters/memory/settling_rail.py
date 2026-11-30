@@ -106,6 +106,7 @@ class SettlingMockRail:
         self,
         tenant_id: TenantId,
         payment_id: PaymentId,
+        rail_payment_id: str | None,
         refund_id: RefundId,
         amount: Money,
         idempotency_key: IdempotencyKey,
@@ -114,7 +115,11 @@ class SettlingMockRail:
         raise NotImplementedError("the settling rail only answers the worker's sweep")
 
     def get_refund(
-        self, tenant_id: TenantId, payment_id: PaymentId, refund_id: RefundId
+        self,
+        tenant_id: TenantId,
+        payment_id: PaymentId,
+        rail_payment_id: str | None,
+        refund_id: RefundId,
     ) -> RailRefund | None:
         # The API's MockRail answers every refund at once, so a pending mock Refund is one
         # the API stopped before asking about: the rail never had it, and the sweep fails it.

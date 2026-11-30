@@ -387,10 +387,12 @@ def _captured(rail: RazorpayRail, fake: FakeRazorpay, payment_id: str = "pmt_pai
     return fake.settle(payment_id)
 
 
-def _refund(rail: RazorpayRail, payment_id: str, refund_id: str, minor: int = 20_000):  # type: ignore[no-untyped-def]
+def _refund(  # type: ignore[no-untyped-def]
+    rail: RazorpayRail, payment_id: str, paid: str | None, refund_id: str, minor: int = 20_000
+):
     amount = Money(minor=minor, currency="INR")
     key = IdempotencyKey(f"idem_{refund_id}")
-    return rail.refund(TENANT, PaymentId(payment_id), RefundId(refund_id), amount, key)
+    return rail.refund(TENANT, PaymentId(payment_id), paid, RefundId(refund_id), amount, key)
 
 
 def test_a_refund_is_made_on_the_captured_payment_with_our_ids_in_its_notes(
@@ -398,7 +400,7 @@ def test_a_refund_is_made_on_the_captured_payment_with_our_ids_in_its_notes(
 ) -> None:
     paid = _captured(rail, fake)
 
-    refund = _refund(rail, "pmt_paid", "rfd_one")
+    refund = _refund(rail, "pmt_paid", paid, "rfd_one")
 
     [made] = fake.refunds[paid]
     assert made["notes"] == {
@@ -415,9 +417,9 @@ def test_asking_again_for_a_refund_finds_it_instead_of_making_another(
     rail: RazorpayRail, fake: FakeRazorpay
 ) -> None:
     paid = _captured(rail, fake)
-    first = _refund(rail, "pmt_paid", "rfd_one")
+    first = _refund(rail, "pmt_paid", paid, "rfd_one")
 
-    again = _refund(rail, "pmt_paid", "rfd_one")
+    again = _refund(rail, "pmt_paid", paid, "rfd_one")
 
     assert again == first
     assert len(fake.refunds[paid]) == 1
@@ -426,23 +428,23 @@ def test_asking_again_for_a_refund_finds_it_instead_of_making_another(
 def test_a_refund_whose_answer_was_lost_is_found_afterwards(
     rail: RazorpayRail, fake: FakeRazorpay
 ) -> None:
-    _captured(rail, fake)
+    paid = _captured(rail, fake)
     fake.refund_times_out_after_creating = True
 
     with pytest.raises(RailUnavailable):
-        _refund(rail, "pmt_paid", "rfd_one")
+        _refund(rail, "pmt_paid", paid, "rfd_one")
 
-    found = rail.get_refund(TENANT, PaymentId("pmt_paid"), RefundId("rfd_one"))
+    found = rail.get_refund(TENANT, PaymentId("pmt_paid"), paid, RefundId("rfd_one"))
     assert found is not None and found.status == "processed"
-    assert _refund(rail, "pmt_paid", "rfd_one") == found  # a retry never refunds twice
+    assert _refund(rail, "pmt_paid", paid, "rfd_one") == found  # a retry never refunds twice
 
 
 def test_a_refund_razorpay_refuses_fails_with_its_code(
     rail: RazorpayRail, fake: FakeRazorpay
 ) -> None:
-    _captured(rail, fake)
+    paid = _captured(rail, fake)
 
-    refund = _refund(rail, "pmt_paid", "rfd_over", minor=AMOUNT.minor + 1)
+    refund = _refund(rail, "pmt_paid", paid, "rfd_over", minor=AMOUNT.minor + 1)
 
     assert (refund.status, refund.failure_code) == ("failed", "BAD_REQUEST_ERROR")
     assert refund.rail_refund_id is None
@@ -453,7 +455,7 @@ def test_a_payment_razorpay_never_captured_is_not_sent_a_refund(
 ) -> None:
     _schedule(rail, "pmt_scheduled")
 
-    refund = _refund(rail, "pmt_scheduled", "rfd_one")
+    refund = _refund(rail, "pmt_scheduled", None, "rfd_one")
 
     assert (refund.status, refund.failure_code) == ("failed", "PAYMENT_NOT_CAPTURED")
     assert not [r for r in fake.requests if r.url.path.endswith("/refund")]
@@ -465,10 +467,10 @@ def test_get_refund_reads_razorpays_status(
 ) -> None:
     paid = _captured(rail, fake)
     fake.refund_status = "pending"
-    made = _refund(rail, "pmt_paid", "rfd_one")
+    made = _refund(rail, "pmt_paid", paid, "rfd_one")
     fake.refunds[paid][0]["status"] = status
 
-    found = rail.get_refund(TENANT, PaymentId("pmt_paid"), RefundId("rfd_one"))
+    found = rail.get_refund(TENANT, PaymentId("pmt_paid"), paid, RefundId("rfd_one"))
 
     assert made.status == "pending"
     assert found is not None
@@ -478,9 +480,53 @@ def test_get_refund_reads_razorpays_status(
 def test_get_refund_finds_nothing_for_an_unknown_refund_or_another_tenant(
     rail: RazorpayRail, fake: FakeRazorpay
 ) -> None:
-    _captured(rail, fake)
-    _refund(rail, "pmt_paid", "rfd_one")
+    paid = _captured(rail, fake)
+    _refund(rail, "pmt_paid", paid, "rfd_one")
 
-    assert rail.get_refund(TENANT, PaymentId("pmt_paid"), RefundId("rfd_other")) is None
+    assert rail.get_refund(TENANT, PaymentId("pmt_paid"), paid, RefundId("rfd_other")) is None
     other = TenantId("ten_other")
-    assert rail.get_refund(other, PaymentId("pmt_paid"), RefundId("rfd_one")) is None
+    assert rail.get_refund(other, PaymentId("pmt_paid"), paid, RefundId("rfd_one")) is None
+
+
+def test_a_refund_never_uses_the_receipt_search(rail: RazorpayRail, fake: FakeRazorpay) -> None:
+    paid = _captured(rail, fake)
+    fake.requests.clear()
+
+    made = _refund(rail, "pmt_paid", paid, "rfd_one")
+    assert rail.get_refund(TENANT, PaymentId("pmt_paid"), paid, RefundId("rfd_one")) == made
+
+    assert not [r for r in fake.requests if "receipt" in r.url.params]
+
+
+def test_a_debit_razorpay_has_not_captured_is_not_sent_a_refund(
+    rail: RazorpayRail, fake: FakeRazorpay
+) -> None:
+    paid = _captured(rail, fake)
+    next(iter(fake.payments.values()))[0]["status"] = "authorized"
+
+    refund = _refund(rail, "pmt_paid", paid, "rfd_one")
+
+    assert (refund.status, refund.failure_code) == ("failed", "PAYMENT_NOT_CAPTURED")
+    assert fake.refunds == {}
+
+
+@pytest.mark.parametrize(
+    ("tenant", "payment_id"), [("ten_other", "pmt_paid"), ("ten_rzp", "pmt_other")]
+)
+def test_a_razorpay_payment_that_is_not_this_payments_is_never_refunded(
+    rail: RazorpayRail, fake: FakeRazorpay, tenant: str, payment_id: str
+) -> None:
+    paid = _captured(rail, fake)
+    rid, key = RefundId("rfd_one"), IdempotencyKey("k")
+
+    with pytest.raises(RailUnavailable):
+        rail.refund(TenantId(tenant), PaymentId(payment_id), paid, rid, AMOUNT, key)
+
+    assert fake.refunds == {}
+
+
+def test_a_refund_of_a_payment_razorpay_cannot_read_is_unclear(
+    rail: RazorpayRail, fake: FakeRazorpay
+) -> None:
+    with pytest.raises(RailUnavailable):
+        _refund(rail, "pmt_paid", "pay_unknown", "rfd_one")

@@ -89,6 +89,42 @@ def test_rail_webhooks_capture_it_and_settle_its_refund(
     assert shown["status"] == ends
 
 
+def refunded_at_once(upi: Webhooks, fake: FakeRazorpay) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A Payment a Rail webhook captured, then a refund of it before Razorpay's receipt
+    search finds its order (#333)."""
+    payment = asked(upi)
+    upi.deliver(event(payment, method="upi"))
+    assert current(upi, payment) == ("captured", None)
+    fake.receipts_listed = False
+    manage = upi.api.new_key(upi.tenant_id(), {"manage"})
+    path = f"/v1/payments/{payment['payment_id']}/refunds"
+    refund = upi.api.post(path, manage, {"amount": payment["amount"]}).json()
+    return payment, refund
+
+
+def test_a_refund_right_after_the_capture_does_not_wait_for_the_receipt_search(
+    upi: Webhooks, fake: FakeRazorpay
+) -> None:
+    payment, refund = refunded_at_once(upi, fake)
+
+    assert (refund["status"], refund["failure_code"]) == ("processed", None)
+    assert len(fake.refunds[payment["rail_payment_id"]]) == 1
+
+
+def test_the_sweep_finds_a_lost_refund_without_the_receipt_search(
+    upi: Webhooks, rail: RazorpayRail, fake: FakeRazorpay
+) -> None:
+    fake.refund_times_out_after_creating = True
+    payment, refund = refunded_at_once(upi, fake)
+    assert refund["status"] == "pending"
+    upi.api.clock.advance(timedelta(minutes=6))
+
+    reconcile(upi, rail)
+
+    [shown] = upi.payment(payment["payment_id"]).json()["refunds"]
+    assert (shown["status"], shown["failure_code"]) == ("processed", None)
+
+
 def test_a_decline_fails_it_and_voids_the_decision(upi: Webhooks) -> None:
     payment = asked(upi, "failure@razorpay")
 

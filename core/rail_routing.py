@@ -104,6 +104,7 @@ class RoutedRail:
         self,
         tenant_id: TenantId,
         payment_id: PaymentId,
+        rail_payment_id: str | None,
         refund_id: RefundId,
         amount: Money,
         idempotency_key: IdempotencyKey,
@@ -111,10 +112,18 @@ class RoutedRail:
         rail = self._for_payment(tenant_id, payment_id)
         if rail is None:
             raise LookupError(f"no Payment {payment_id} to refund")
-        return rail.refund(tenant_id, payment_id, refund_id, amount, idempotency_key)
+        return rail.refund(
+            tenant_id, payment_id, rail_payment_id, refund_id, amount, idempotency_key
+        )
 
     def get_refund(
-        self, tenant_id: TenantId, payment_id: PaymentId, refund_id: RefundId
+        self,
+        tenant_id: TenantId,
+        payment_id: PaymentId,
+        rail_payment_id: str | None,
+        refund_id: RefundId,
     ) -> RailRefund | None:
         rail = self._for_payment(tenant_id, payment_id)
-        return None if rail is None else rail.get_refund(tenant_id, payment_id, refund_id)
+        if rail is None:
+            return None
+        return rail.get_refund(tenant_id, payment_id, rail_payment_id, refund_id)

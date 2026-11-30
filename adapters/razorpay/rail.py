@@ -12,10 +12,11 @@ notice.
 One order per Payment (ADR-0014): Razorpay orders take no idempotency key, so the order is
 looked up by receipt before one is made, and a retry after a lost answer finds it.
 
-Refunds (#210, ADR-0024) work the same way: a refund is made on the Payment's captured
-Razorpay payment with our Refund id as its `receipt` and in its notes, and that payment's
-refunds are read first, so asking again for a Refund finds the one already made. The list
-is fetched by payment id, not searched, so a new refund is in it at once.
+Refunds (#210, ADR-0024): a refund is made on the Payment's captured Razorpay payment with
+our Refund id as its `receipt` and in its notes, and that payment's refunds are read first,
+so asking again for a Refund finds the one already made. Both reads are by the Razorpay
+payment id the Payment holds, never the receipt search, so neither is behind: the search
+misses an order for about 20 s, but a webhook captures the Payment sooner (#333).
 
 One-time UPI (#303, ADR-0034): `collect` makes an order with no notice and asks the Payer
 through S2S UPI collect. It reads the order's payments first, as Razorpay would take a
@@ -239,12 +240,13 @@ class RazorpayRail:
         self,
         tenant_id: TenantId,
         payment_id: PaymentId,
+        rail_payment_id: str | None,
         refund_id: RefundId,
         amount: Money,
         idempotency_key: IdempotencyKey,
     ) -> RailRefund:
-        paid = self._captured_payment(tenant_id, payment_id)
-        if paid is None:
+        paid = rail_payment_id
+        if paid is None or not self._refundable(tenant_id, payment_id, paid):
             return RailRefund(
                 refund_id=refund_id,
                 status="failed",
@@ -275,10 +277,15 @@ class RazorpayRail:
         return _parsed(lambda: _refunded(refund_id, made))
 
     def get_refund(
-        self, tenant_id: TenantId, payment_id: PaymentId, refund_id: RefundId
+        self,
+        tenant_id: TenantId,
+        payment_id: PaymentId,
+        rail_payment_id: str | None,
+        refund_id: RefundId,
     ) -> RailRefund | None:
-        paid = self._captured_payment(tenant_id, payment_id)
-        return None if paid is None else self._find_refund(tenant_id, paid, refund_id)
+        if rail_payment_id is None:
+            return None
+        return self._find_refund(tenant_id, rail_payment_id, refund_id)
 
     def token_expires_at(self, rail_token: RailToken) -> datetime | None:
         """When Razorpay expires the token, or None if it doesn't know the token. Test
@@ -342,13 +349,15 @@ class RazorpayRail:
             return None
         return self._charge(payment_id, order, payments)
 
-    def _captured_payment(self, tenant_id: TenantId, payment_id: PaymentId) -> str | None:
-        """Razorpay's id for the Payment's captured payment, or None if it has none."""
-        order = self._find_order(tenant_id, payment_id)
-        if order is None:
-            return None
-        charge = self._charge(payment_id, order)
-        return charge.rail_payment_id if charge.status == "captured" else None
+    def _refundable(self, tenant_id: TenantId, payment_id: PaymentId, paid: str) -> bool:
+        """Whether Razorpay has captured `paid`. Read by id, so it is never behind (#333).
+        A payment whose notes name another Payment or Tenant is not refunded."""
+        payment = self._lookup(f"/payments/{paid}")
+        notes = payment.get("notes") or {}
+        if (notes.get(PAYMENT_ID_NOTE), notes.get(TENANT_NOTE)) != (payment_id, tenant_id):
+            log.error("Razorpay's %s is not Payment %s; not refunding it", paid, payment_id)
+            raise RailUnavailable(f"Razorpay's {paid} is not Payment {payment_id}")
+        return _parsed(lambda: payment["status"] in _CAPTURED)
 
     def _find_refund(
         self, tenant_id: TenantId, paid: str, refund_id: RefundId
