@@ -10,6 +10,8 @@ import {
   demoStatus,
   nextStep,
   startRun,
+  REAL_UPI_APPROVES,
+  REAL_UPI_DECLINES,
   UPI_APPROVES,
   UPI_DECLINES,
   verifyRun,
@@ -24,7 +26,7 @@ import {
   type Verification,
 } from "@/lib/runner-api";
 import { PLAYLISTS, playlistById, playlistScenarios, type Playlist } from "@/lib/playlists";
-import { SCENARIOS, SPEAKER_NAMES, type Scenario } from "@/lib/scenarios";
+import { isRealUpi, SCENARIOS, SPEAKER_NAMES, type Scenario } from "@/lib/scenarios";
 
 import { JourneyPicker } from "../journey-picker";
 
@@ -371,6 +373,7 @@ function Studio() {
           <h2 className="mb-2 text-sm font-semibold text-neutral-500">Chat: Asha and ShopBot</h2>
           <Chat
             cards={run.cards}
+            realUpi={isRealUpi(run.scenario)}
             waiting={run.waiting}
             busy={run.busy}
             onPress={() => void press()}
@@ -379,7 +382,7 @@ function Studio() {
         </section>
         <section className={`${pane === "phone" ? "" : "hidden"} min-w-0 md:block`} aria-label="Phone">
           <h2 className="mb-2 text-sm font-semibold text-neutral-500">Asha&apos;s phone</h2>
-          <Phone card={asking} busy={run.busy} onUpi={(address) => void answerUpi(address)} />
+          <Phone card={asking} busy={run.busy} realUpi={isRealUpi(run.scenario)} onUpi={(address) => void answerUpi(address)} />
         </section>
         <section className={`${pane === "inspector" ? "" : "hidden"} min-w-0 md:block`} aria-label="Guard inspector">
           <h2 className="mb-2 text-sm font-semibold text-neutral-500">Guard inspector</h2>
@@ -403,12 +406,12 @@ function Picker({
   onChoose: (s: Scenario) => void;
   onPlaylist: (p: Playlist) => void;
 }) {
-  // Real card journeys are listed only once the runner says Razorpay is set up (#301).
-  const [realCard, setRealCard] = useState(false);
+  // Real journeys are listed only once the runner says Razorpay is set up (#301, #304).
+  const [real, setReal] = useState({ card: false, upi: false });
   useEffect(() => {
     let live = true;
     void demoStatus().then((status) => {
-      if (live) setRealCard(status.real_card);
+      if (live) setReal({ card: status.real_card, upi: status.real_upi });
     });
     return () => {
       live = false;
@@ -455,7 +458,7 @@ function Picker({
           </ul>
         </section>
       )}
-      <JourneyPicker onChoose={onChoose} realCard={realCard} />
+      <JourneyPicker onChoose={onChoose} realCard={real.card} realUpi={real.upi} />
     </main>
   );
 }
@@ -493,9 +496,11 @@ function Chat({
   cards,
   waiting,
   busy,
+  realUpi,
   onPress,
 }: {
   cards: Card[];
+  realUpi: boolean;
   waiting: Card | null;
   busy: boolean;
   onPress: () => void;
@@ -524,9 +529,10 @@ function Chat({
           {typeof card.call?.response.tampered_seq === "number" && <TamperResult response={card.call.response} />}
           {card.registration && <RegistrationCharge registration={card.registration} />}
           {card.call && "rail_order_id" in card.call.response && <RailOrder order={card.call.response} />}
-          {card.call?.name === "create_payment" && card.call.response.rail === "razorpay" && (
+          {!realUpi && card.call?.name === "create_payment" && card.call.response.rail === "razorpay" && (
             <RealPayment payment={card.call.response} />
           )}
+          {realUpi && card.call && <RealUpi response={card.call.response} />}
           {card.refused && <Refused code={card.refused} />}
           {card.intent && <CartCheck intent={card.intent} />}
           {card.dispute && <DisputeCard dispute={card.dispute} />}
@@ -847,10 +853,12 @@ function Refused({ code }: { code: string }) {
 function Phone({
   card,
   busy,
+  realUpi,
   onUpi,
 }: {
   card: Card | null;
   busy: boolean;
+  realUpi: boolean;
   onUpi: (address: string) => void;
 }) {
   const asking = card?.waiting && card.link;
@@ -867,9 +875,9 @@ function Phone({
           </div>
         )
       ) : card?.upi && card.waiting ? (
-        <UpiPrompt busy={busy} onAnswer={onUpi} />
+        <UpiPrompt busy={busy} real={realUpi} onAnswer={onUpi} />
       ) : card?.upi && card.call ? (
-        <UpiAnswer payment={card.call.response} />
+        <UpiAnswer payment={card.call.response} real={realUpi} />
       ) : asking ? (
         <iframe
           key={card.link}
@@ -952,6 +960,26 @@ function RealPayment({ payment }: { payment: Json }) {
   );
 }
 
+// Real UPI mode (#304): the Razorpay id each real step made, and how it stands.
+function RealUpi({ response }: { response: Json }) {
+  const refund = typeof response.refund_id === "string";
+  const id = refund ? response.rail_refund_id : response.rail_payment_id;
+  if (typeof id !== "string") return null;
+  return (
+    <div className={REAL_BOX}>
+      <p className="font-semibold">
+        Real Razorpay {refund ? "refund" : "payment"}: <span className="font-mono text-xs break-all">{id}</span>
+      </p>
+      <p>
+        Status {String(response.status)}
+        {typeof response.failure_code === "string" && ` (${response.failure_code})`}.
+        {response.status === "scheduled" && " Razorpay tells the Guard how it ends."}
+        {response.status === "pending" && " Razorpay tells the Guard when it is done, in about half a minute."}
+      </p>
+    </div>
+  );
+}
+
 function RailOrder({ order }: { order: Json }) {
   return (
     <div className={REAL_BOX}>
@@ -969,9 +997,21 @@ function RailOrder({ order }: { order: Json }) {
 
 // Asha's UPI app asks her to approve the Agent's Payment. The address she types goes to
 // the rail through the Demo runner; only its masked form is kept.
-function UpiPrompt({ busy, onAnswer }: { busy: boolean; onAnswer: (address: string) => void }) {
-  const [address, setAddress] = useState(UPI_APPROVES);
-  const valid = /^[A-Za-z0-9._-]{2,64}@[A-Za-z][A-Za-z0-9]{1,63}$/.test(address);
+// In real UPI mode that is Razorpay, which is sent only its own test addresses (#304).
+function UpiPrompt({
+  busy,
+  real,
+  onAnswer,
+}: {
+  busy: boolean;
+  real: boolean;
+  onAnswer: (address: string) => void;
+}) {
+  const declines = real ? REAL_UPI_DECLINES : UPI_DECLINES;
+  const [address, setAddress] = useState(real ? REAL_UPI_APPROVES : UPI_APPROVES);
+  const valid = real
+    ? address === REAL_UPI_APPROVES || address === REAL_UPI_DECLINES
+    : /^[A-Za-z0-9._-]{2,64}@[A-Za-z][A-Za-z0-9]{1,63}$/.test(address);
   return (
     <form
       className="m-auto flex w-full flex-col gap-3 p-2 text-sm"
@@ -1001,23 +1041,26 @@ function UpiPrompt({ busy, onAnswer }: { busy: boolean; onAnswer: (address: stri
       <button
         type="button"
         disabled={busy}
-        onClick={() => onAnswer(UPI_DECLINES)}
+        onClick={() => onAnswer(declines)}
         className="rounded-md border border-neutral-300 px-3 py-1.5 disabled:opacity-40 dark:border-neutral-700"
       >
         Decline
       </button>
       <p className="text-xs text-neutral-500">
-        Simulated rail: any address approves, and Decline sends {UPI_DECLINES}, which the rail declines.
+        {real
+          ? `Razorpay test mode: ${REAL_UPI_APPROVES} approves, and Decline sends ${REAL_UPI_DECLINES}. It takes no other address, so never type your own.`
+          : `Simulated rail: any address approves, and Decline sends ${UPI_DECLINES}, which the rail declines.`}
       </p>
     </form>
   );
 }
 
-function UpiAnswer({ payment }: { payment: Json }) {
+// On Razorpay the collect only asks: whether it was approved comes later.
+function UpiAnswer({ payment, real }: { payment: Json; real: boolean }) {
   const failed = payment.status === "failed";
   return (
     <div className="m-auto flex flex-col gap-2 p-2 text-center text-sm">
-      <p className="font-semibold">{failed ? "Declined" : "Approved"}</p>
+      <p className="font-semibold">{failed ? "Declined" : real ? "Sent to Razorpay" : "Approved"}</p>
       {typeof payment.upi_address === "string" && <p>From {payment.upi_address}</p>}
       {typeof payment.rail_payment_id === "string" && (
         <p className="break-all text-xs text-neutral-500">{payment.rail_payment_id}</p>

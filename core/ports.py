@@ -150,6 +150,11 @@ class CardCheckout(Protocol):
         list one (yet: a new order takes a while to appear)."""
         ...
 
+    def upi_token(self) -> RailToken:
+        """A one-time UPI Rail token for the demo's Payer at the rail (real UPI mode, #304).
+        It registers nothing that can be charged: the Payer approves every Payment."""
+        ...
+
 
 class PaymentRail(Protocol):
     """Moves money. Only reached for a payable Decision. Charges are keyed by our Payment id,

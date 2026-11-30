@@ -1,0 +1,70 @@
+{
+  "id": "F12",
+  "title": "Asha pays by real UPI through Razorpay",
+  "group": "F",
+  "playlists": [],
+  "payment_modes": ["real_upi"],
+  "story": "Asha pays by one-time UPI, and this time the payment goes through Razorpay's own test mode. ShopBot is allowed to buy her INR 1,250 grocery order, and the Payment waits until she gives a UPI address on her phone. The Guard then sends Razorpay a real UPI collect request, Razorpay captures it, and its signed webhook tells the Guard. Part of the order comes back, and the wallet app refunds INR 500: a real Razorpay refund, settled by a real webhook. No real money moves: this is Razorpay's test mode.",
+  "setup": {
+    "mandate": {
+      "per_txn_cap": {"minor": 200000, "currency": "INR"},
+      "monthly_cap": {"minor": 1000000, "currency": "INR"},
+      "allowed_mccs": ["5411", "5812"]
+    },
+    "merchant": {"id": "m_freshmart", "name": "FreshMart", "mcc": "5411"}
+  },
+  "steps": [
+    {
+      "actor": "agent",
+      "tool": "request_decision",
+      "amount": {"minor": 125000, "currency": "INR"},
+      "expect_outcome": "allow",
+      "chat": [
+        {"speaker": "asha", "text": "Reorder my usual milk and bread, please. I'll pay by UPI."},
+        {"speaker": "shopbot", "text": "Your usual basket at FreshMart comes to INR 1,250. Checking with AgentPay Guard before I pay."}
+      ]
+    },
+    {
+      "actor": "agent",
+      "tool": "create_payment",
+      "chat": [
+        {"speaker": "shopbot", "text": "Allowed. On UPI you approve every payment yourself: please approve INR 1,250 to FreshMart on your phone."}
+      ]
+    },
+    {
+      "actor": "payer",
+      "action": "approve_upi",
+      "chat": [
+        {"speaker": "asha", "text": "Approving it now."}
+      ]
+    },
+    {
+      "actor": "agent",
+      "tool": "get_payment",
+      "until_status": ["captured", "failed"],
+      "chat": [
+        {"speaker": "shopbot", "text": "Waiting for the bank to confirm the payment."}
+      ]
+    },
+    {
+      "actor": "tenant",
+      "route": "POST /v1/payments/{payment_id}/refunds",
+      "body": {"amount": {"minor": 50000, "currency": "INR"}, "reason": "The bread came back"},
+      "chat": [
+        {"speaker": "asha", "text": "The bread was stale. I've sent it back."}
+      ]
+    },
+    {
+      "actor": "tenant",
+      "route": "GET /v1/payments/{payment_id}/refunds/{refund_id}",
+      "until_status": ["processed", "failed"]
+    }
+  ],
+  "expected": {
+    "outcome": "allow",
+    "reason_codes": [],
+    "payment_status": "captured",
+    "refund_status": "processed"
+  },
+  "what_to_notice": "The payment id (pay_...) and the refund id (rfnd_...) are real Razorpay test-mode objects. The Guard decided exactly as it does on the simulated rail: how the money moves never changes policy. Razorpay gets the UPI address for the one request and the Guard keeps only its masked form (su•••@razorpay). Nothing is marked captured or refunded until Razorpay says so, in a signed webhook or when the Guard asks it (Reconciliation). The refund takes about half a minute."
+}

@@ -422,6 +422,9 @@ class DemoStatus(BaseModel):
     outage_ends_at: AwareDatetime | None
     # Whether real card mode can be played: this deployment reaches Razorpay (#301).
     real_card: bool
+    # Whether real UPI mode can be played (#304): the same, since nothing says whether the
+    # Razorpay account has S2S UPI.
+    real_upi: bool
 
 
 @router.get("/status", response_model=DemoStatus)
@@ -429,13 +432,14 @@ def demo_status(
     store: StoreDep, clock: ClockDep, settings: SettingsDep, card_checkout: CardCheckoutDep
 ) -> DemoStatus:
     """Public, for the banner on /demo: whether a simulated rail outage is running, and whether
-    real card mode is on. It says nothing about any Tenant's data."""
+    the real modes are on. It says nothing about any Tenant's data."""
     tenant = TenantId(str(settings.demo_controls_tenant_id))
     outage = timedelta(seconds=settings.demo_rail_outage_seconds)
     with store.transaction(tenant) as tx:
         ends = outage_ends_at(tx, outage, clock.now())
+    real = card_checkout is not None
     return DemoStatus(
-        rail_outage=ends is not None, outage_ends_at=ends, real_card=card_checkout is not None
+        rail_outage=ends is not None, outage_ends_at=ends, real_card=real, real_upi=real
     )
 
 

@@ -945,7 +945,8 @@
       "items": {
         "enum": [
           "simulated",
-          "real_card"
+          "real_card",
+          "real_upi"
         ],
         "type": "string"
       },

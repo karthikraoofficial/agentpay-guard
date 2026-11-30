@@ -1,5 +1,6 @@
-"""Real card mode on the hosted demo (#301, ADR-0035): register a card through Razorpay's
-test Checkout, and read a real Payment's Razorpay order.
+"""The hosted demo's real modes. Real card mode (#301, ADR-0035): register a card through
+Razorpay's test Checkout, and read a real Payment's Razorpay order. Real UPI mode (#304):
+the Rail token its Mandate takes.
 
 - `POST /v1/demo/card-registrations`: begin a registration. The answer is what Checkout
   needs to open: the public key id, the customer and the ₹1 order (`registration_id`).
@@ -8,6 +9,8 @@ test Checkout, and read a real Payment's Razorpay order.
   charge. That charge is Razorpay's and is not a Payment: nothing of it is recorded.
 - `GET /v1/demo/payments/{id}/rail-order`: the Payment's Razorpay order, read from
   Razorpay. `not_listed` until Razorpay's search finds it, about 25 s after it was made.
+- `POST /v1/demo/upi-tokens`: a one-time UPI Rail token naming the demo's Razorpay customer,
+  whose email and contact a collect needs. It holds no UPI address (ADR-0034).
 
 Mounted with the Demo controls, for the Demo Tenant only, with the `manage` scope. Without
 Razorpay each answers 404. No answer holds a secret: Checkout's key id is public.
@@ -40,6 +43,10 @@ class CardRegistrationOut(BaseModel):
     status: Literal["pending", "registered"]
     charge_id: str | None
     rail_token: RailToken | None
+
+
+class UpiTokenOut(BaseModel):
+    rail_token: RailToken
 
 
 class RailOrderOut(BaseModel):
@@ -122,6 +129,36 @@ def get_registration(
     if found is None:
         raise ApiError(404, "NOT_FOUND", f"No {what}.")
     return _out(found)
+
+
+@router.post("/upi-tokens", status_code=201, response_model=UpiTokenOut)
+def make_upi_token(
+    request: Request,
+    tenant: ManageTenant,
+    store: StoreDep,
+    clock: ClockDep,
+    settings: SettingsDep,
+    card_checkout: CardCheckoutDep,
+    key: IdemKey,
+) -> Response:
+    checkout = _checkout(tenant, settings, card_checkout, "UPI tokens")
+    with store.transaction(tenant) as tx:
+        stored = tx.get_idempotency_record(key)
+    made: list[RailToken] = []
+    if stored is None or stored.expired(clock.now()):
+        # Outside any transaction, as a registration is. Asking twice finds one customer.
+        try:
+            made.append(checkout.upi_token())
+        except RailUnavailable as error:
+            raise _unavailable(error) from None
+    with store.transaction(tenant) as tx:
+        return run_idempotent(
+            tx,
+            key,
+            request_hash(request, None),
+            clock,
+            lambda _: (201, UpiTokenOut(rail_token=made[0])),
+        )
 
 
 @router.get("/payments/{payment_id}/rail-order", response_model=RailOrderOut)

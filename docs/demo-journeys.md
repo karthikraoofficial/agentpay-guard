@@ -110,7 +110,7 @@ Each journey has:
   - 🟢 **Ready in the code**: the product already handles it; the demo just needs a script for it.
   - 🟡 **Needs a demo control**: the product handles it, but showing it live needs either a "fast-forward the clock" button (for things that normally take minutes or hours) or a "make the bank fail" switch. These controls would work only on the demo account, on pretend money.
 
-There are 62 journeys in 8 groups.
+There are 64 journeys in 8 groups.
 
 ---
 
@@ -352,6 +352,16 @@ From ₹2,000 upwards, ShopBot must show the Guard what Asha asked for and what 
 **Guard's answer:** Allow, exactly as on the pretend bank. The Payment stays scheduled: the card shows the real order id and when Razorpay allows the debit, about 36 hours later. The run's permission lasts one day, so the Guard's check before the debit stops it, and the Payment fails with `MANDATE_EXPIRED`.
 **Why it matters:** It shows the Guard working on a real payment rail, in Razorpay's test mode. The ₹1 is Razorpay's charge and not one of our Payments. It is listed only where Razorpay is set up (ADR-0035), and real runs are limited per visitor and per hour.
 
+### F12. Asha pays by real UPI through Razorpay ✅
+**Story:** F10 again, but through Razorpay's own test mode. ShopBot is allowed to buy Asha's ₹1,250 grocery order, she gives a UPI address on her phone, and Razorpay takes the payment. Later the wallet app refunds ₹500 of it.
+**Guard's answer:** Allow, exactly as on the pretend bank. The Payment and the Refund each show their real Razorpay id, and each settles only when Razorpay says so, in a signed webhook or when the Guard asks it (the refund's webhook takes about half a minute).
+**Why it matters:** The one journey that is real from end to end: the Decision, the collect request, the capture and the refund. Only Razorpay's two test addresses are taken, so a visitor's own never leaves us. If she declines here, the run ends at the failed Payment and says so. It is listed only where Razorpay is set up, and real runs are limited.
+
+### F13. Asha declines a real UPI payment ✅
+**Story:** ShopBot is allowed to buy Asha's ₹1,250 grocery order, and she declines it on her phone.
+**Guard's answer:** Allow, then the Payment fails with `BAD_REQUEST_ERROR` when Razorpay's webhook says the collect failed. The Guard Voids the Decision itself, so a Void by the wallet app is refused with `DECISION_ALREADY_VOIDED`.
+**Why it matters:** An allow isn't money taken. A refusal at a real payment rail releases the allow, and it can't be paid again.
+
 ---
 
 ## Group G: Disputes ("I never agreed to that")
@@ -475,12 +485,12 @@ Each type of complaint maps to the official card-network reason codes (Visa and 
 | C. Warning signs | 6 | 6 | 0 | 0 |
 | D. Cart check | 7 | 7 | 0 | 0 |
 | E. Asking Asha | 6 | 6 | 0 | 0 |
-| F. Paying | 11 | 11 | 0 | 0 |
+| F. Paying | 13 | 13 | 0 | 0 |
 | G. Disputes | 12 | 12 | 0 | 0 |
 | H. Refunds and proof | 8 | 8 | 0 | 0 |
-| **Total** | **62** | **62** | **0** | **0** |
+| **Total** | **64** | **64** | **0** | **0** |
 
-*Every ✅ journey is a Scenario. The original 4 command-line journeys became A1, E1, G1 and H1 (the numbered `--journey` was retired in #288); the catalogue added E2, E4, E5 and E6 (#276), B10, E3, F4, F5 and F7 (#280), H4 and H5 (#275), D5, F8, F9 and H6 (#281), B1 to B9 (#277), A2, D1 to D4 and D6 (#279), G1, G8, G9, G10, G12 and H7 (#283), G2 to G7 and G11 (#284), C2 to C6 (#278), F1, F2, F3 and F6 (#282), H2 and H3 (#285), with H1 moved from journey 4 to a Scenario, H8 (#286), D7 (#294), F10 (#302), and F11 (#301).*
+*Every ✅ journey is a Scenario. The original 4 command-line journeys became A1, E1, G1 and H1 (the numbered `--journey` was retired in #288); the catalogue added E2, E4, E5 and E6 (#276), B10, E3, F4, F5 and F7 (#280), H4 and H5 (#275), D5, F8, F9 and H6 (#281), B1 to B9 (#277), A2, D1 to D4 and D6 (#279), G1, G8, G9, G10, G12 and H7 (#283), G2 to G7 and G11 (#284), C2 to C6 (#278), F1, F2, F3 and F6 (#282), H2 and H3 (#285), with H1 moved from journey 4 to a Scenario, H8 (#286), D7 (#294), F10 (#302), F11 (#301), and F12 and F13 (#304).*
 
 **What this means for the build:**
 - **Every journey now has a Scenario.** The demo-only controls (ADR-0032) fast-forward Consent requests, Payment windows, Intent checks' usable age, notice periods, Dispute deadlines, Refund windows and Mock settle's delay, and the switches force failures.
@@ -491,7 +501,7 @@ Each type of complaint maps to the official card-network reason codes (Visa and 
 
 ## 7. Suggested demo playlists
 
-Nobody watches 62 journeys. Group them into playlists for different audiences. Each is a file in `demo/playlists/`: the 90-second pitch (#287), which the home page's "Try the demo" plays, with settle-now pressed in A1, E1 and G1 so it doesn't wait for the bank, and the four below it (#288). The `/demo` page lists them all and `/demo?playlist=<id>` plays one; `python -m demo --playlist <id>` plays one from the terminal. The lengths are rough: a journey that waits for Asha or a reviewer takes as long as they do.
+Nobody watches 64 journeys. Group them into playlists for different audiences. Each is a file in `demo/playlists/`: the 90-second pitch (#287), which the home page's "Try the demo" plays, with settle-now pressed in A1, E1 and G1 so it doesn't wait for the bank, and the four below it (#288). The `/demo` page lists them all and `/demo?playlist=<id>` plays one; `python -m demo --playlist <id>` plays one from the terminal. The lengths are rough: a journey that waits for Asha or a reviewer takes as long as they do.
 
 | Playlist | Length | Journeys | Story it tells |
 |---|---|---|---|

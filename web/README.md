@@ -79,7 +79,9 @@ which become tabs at phone width:
   (`checkout.razorpay.com`, loaded on that press only). Card details go to Razorpay's own
   frame, and the Guard asks Razorpay whether the card was registered. Violet cards in the
   chat show the real Razorpay ids. `/demo` lists F11 only when the runner's `GET /status`
-  says `real_card`, and the home page never lists it.
+  says `real_card`, and the home page never lists it. In F12 and F13, real one-time UPI,
+  the phone takes only Razorpay's test addresses (`success@razorpay`, `failure@razorpay`),
+  and so does the runner. They are listed when the status says `real_upi`.
 - **Guard inspector:** the latest Decision's Outcome, Reason codes, Policy pack version,
   Pack hash, Decision id and Audit record id. "What to notice" shows at the end.
 

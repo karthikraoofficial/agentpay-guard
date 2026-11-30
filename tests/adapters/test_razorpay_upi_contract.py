@@ -7,6 +7,7 @@ import time
 
 import pytest
 
+from adapters.razorpay.checkout import RazorpayCheckout
 from adapters.razorpay.rail import RazorpayRail
 from core.domain.money import Money
 from core.domain.parties import TenantId
@@ -79,3 +80,17 @@ def test_failure_is_failed_and_never_collected_again(token: RailToken) -> None:
         TENANT, token, AMOUNT, payment_id, "success@razorpay", 15, IdempotencyKey("again")
     )
     assert again == charge
+
+
+def test_the_demos_own_upi_token_is_one_razorpay_collects_on() -> None:
+    """Real UPI mode (#304): the customer `POST /v1/demo/upi-tokens` names is accepted, and
+    asking again names the same one."""
+    settings = get_settings()
+    if None in (settings.razorpay_key_id, settings.razorpay_key_secret):
+        pytest.skip("no Razorpay test keys")
+    checkout = RazorpayCheckout.from_settings(settings)
+    made = checkout.upi_token()
+
+    assert checkout.upi_token() == made
+    _, charge = settled(RazorpayRail.from_settings(settings), made, "success@razorpay", 5)
+    assert (charge.status, charge.amount) == ("captured", AMOUNT)

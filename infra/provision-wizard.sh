@@ -413,10 +413,11 @@ if [[ -z "$fernet" || "$fernet" == replace-* ]]; then
 fi
 unset password fernet
 # Real card mode (ADR-0035): optional, and only ever on Razorpay test keys.
-if confirm "Offer the real card journey, on Razorpay test mode?"; then
+if confirm "Offer the real card and UPI journeys, on Razorpay test mode?"; then
   open_url "https://dashboard.razorpay.com/app/website-app-settings/api-keys"
   step "Switch the Dashboard to Test Mode. Account & Settings → API Keys: copy the test key."
   note "The account needs Charge at Will enabled, not Subscriptions (ask Razorpay support)."
+  note "The real UPI journeys (F12, F13) also need S2S UPI enabled (ask Razorpay support)."
   prod_ask AGENTPAY_RAZORPAY_KEY_ID "Paste the test key id (rzp_test_…):"
   if [[ "$AGENTPAY_RAZORPAY_KEY_ID" != rzp_test_* ]]; then
     warn "not a test key (rzp_test_…): real card mode is left as it was"

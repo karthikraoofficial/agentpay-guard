@@ -252,7 +252,8 @@ class DemoRunnerSettings(BaseSettings):
     # Past either the runner answers 429 with Retry-After.
     demo_runner_runs_per_ip_per_minute: int = Field(default=5, ge=1)
     demo_runner_runs_in_progress_max: int = Field(default=20, ge=1)
-    # Real card runs make real Razorpay test-mode objects (#301), so they are limited harder:
+    # Real card and real UPI runs make real Razorpay test-mode objects (#301, #304), so together
+    # they are limited harder:
     # how many one client IP, and all visitors together, may start an hour.
     demo_runner_real_runs_per_ip_per_hour: int = Field(default=3, ge=1)
     demo_runner_real_runs_per_hour: int = Field(default=20, ge=1)

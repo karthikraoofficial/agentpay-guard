@@ -18,3 +18,13 @@ We considered a general `POST /v1/card-registrations` for every Tenant. A real p
 - **A retry after a lost answer finds the order by its receipt.** Inside the search's lag it can make a second order, which nobody pays.
 - **A scheduled Payment from a demo run is kept for about 36 h,** then failed and Voided by the worker.
 - **The card debit on Razorpay stays unproven.** Retrying or failing a debit that got a 5xx is left to its own ticket.
+
+## Amendment: real UPI mode (#304)
+
+Real UPI mode follows the same rule: the API, not the Demo runner, talks to Razorpay.
+
+- **`POST /v1/demo/upi-tokens`** answers a one-time UPI Rail token, for the Demo Tenant only. It creates or finds the demo's one Razorpay customer, whose email and contact a collect needs, and the token holds no UPI address (ADR-0034). There is no table.
+- **Only Razorpay's test addresses are sent.** A visitor can type anything in the phone frame, and the collect would pass it to Razorpay. A real UPI run refuses any address but `success@razorpay` and `failure@razorpay`, in the step engine, before the API is called, so a person's own address never leaves the Demo runner. The API's `upi-collect` is unchanged: a Tenant's own app sends its Payer's address.
+- **`GET /v1/demo/status` reports `real_upi`** as it does `real_card`, whenever the deployment reaches Razorpay. Nothing tells us whether the account has S2S UPI, so without it the collect fails and the Payment with it.
+- **Both real modes share one hourly limit,** since it protects one Razorpay test account.
+- **A journey answered the other way ends early.** When a one-time UPI Payment settles other than as the Scenario expects (declined in F10 or F12, approved in F13), the run finishes at it and names that as its one mismatch, on either rail, instead of failing at a later step.
