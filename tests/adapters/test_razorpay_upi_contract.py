@@ -7,6 +7,7 @@ import time
 
 import pytest
 
+from adapters.razorpay.api import RazorpayApi
 from adapters.razorpay.checkout import RazorpayCheckout
 from adapters.razorpay.rail import RazorpayRail
 from core.domain.money import Money
@@ -63,10 +64,36 @@ def test_success_is_captured_and_refunds(token: RailToken) -> None:
 
     assert (charge.status, charge.amount) == ("captured", AMOUNT)
     refund_id = RefundId(f"rfd_{secrets.token_hex(6)}")
-    refund = rail.refund(TENANT, payment_id, refund_id, AMOUNT, IdempotencyKey("r"))
+    paid = charge.rail_payment_id
+    refund = rail.refund(TENANT, payment_id, paid, refund_id, AMOUNT, IdempotencyKey("r"))
     assert refund.status in ("pending", "processed")
-    assert rail.refund(TENANT, payment_id, refund_id, AMOUNT, IdempotencyKey("r")) is not None
-    found = rail.get_refund(TENANT, payment_id, refund_id)
+    assert rail.refund(TENANT, payment_id, paid, refund_id, AMOUNT, IdempotencyKey("r")) is not None
+    found = rail.get_refund(TENANT, payment_id, paid, refund_id)
+    assert found is not None and found.rail_refund_id == refund.rail_refund_id
+
+
+def test_a_refund_works_before_the_receipt_search_lists_the_order(token: RailToken) -> None:
+    """What F12 does on the hosted demo: the webhook captures it in about a second (#333)."""
+    settings = get_settings()
+    rail = RazorpayRail.from_settings(settings)
+    assert settings.razorpay_key_id is not None and settings.razorpay_key_secret is not None
+    api = RazorpayApi(settings.razorpay_key_id, settings.razorpay_key_secret)
+    payment_id = PaymentId(f"pmt_upi_{secrets.token_hex(6)}")
+    key = IdempotencyKey(payment_id)
+    asked = rail.collect(TENANT, token, AMOUNT, payment_id, "success@razorpay", 5, key)
+    paid = asked.rail_payment_id
+    deadline = time.monotonic() + 15
+    while api.get(f"/payments/{paid}")["status"] != "captured":
+        assert time.monotonic() < deadline, f"{paid} wasn't captured in 15 s"
+        time.sleep(0.5)
+    if rail.orders_for(payment_id) > 0:
+        pytest.skip("the receipt search wasn't behind this time")
+
+    refund_id = RefundId(f"rfd_{secrets.token_hex(6)}")
+    refund = rail.refund(TENANT, payment_id, paid, refund_id, AMOUNT, IdempotencyKey("r"))
+
+    assert refund.status in ("pending", "processed"), refund
+    found = rail.get_refund(TENANT, payment_id, paid, refund_id)
     assert found is not None and found.rail_refund_id == refund.rail_refund_id
 
 

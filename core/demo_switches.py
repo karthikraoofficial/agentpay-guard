@@ -144,24 +144,30 @@ class SwitchedRail:
         self,
         tenant_id: TenantId,
         payment_id: PaymentId,
+        rail_payment_id: str | None,
         refund_id: RefundId,
         amount: Money,
         idempotency_key: IdempotencyKey,
     ) -> RailRefund:
         self._check_up(tenant_id)
-        if self._inner.get_refund(tenant_id, payment_id, refund_id) is None and self._on(
-            tenant_id, "rail_declining", payment_id
-        ):
+        found = self._inner.get_refund(tenant_id, payment_id, rail_payment_id, refund_id)
+        if found is None and self._on(tenant_id, "rail_declining", payment_id):
             return RailRefund(
                 refund_id=refund_id, status="failed", amount=amount, failure_code=DECLINED
             )
-        return self._inner.refund(tenant_id, payment_id, refund_id, amount, idempotency_key)
+        return self._inner.refund(
+            tenant_id, payment_id, rail_payment_id, refund_id, amount, idempotency_key
+        )
 
     def get_refund(
-        self, tenant_id: TenantId, payment_id: PaymentId, refund_id: RefundId
+        self,
+        tenant_id: TenantId,
+        payment_id: PaymentId,
+        rail_payment_id: str | None,
+        refund_id: RefundId,
     ) -> RailRefund | None:
         self._check_up(tenant_id)
-        return self._inner.get_refund(tenant_id, payment_id, refund_id)
+        return self._inner.get_refund(tenant_id, payment_id, rail_payment_id, refund_id)
 
 
 def _declined(payment_id: PaymentId, amount: Money) -> RailCharge:

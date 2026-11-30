@@ -361,10 +361,18 @@ def test_there_is_nothing_to_debit_for_a_payment_the_rail_never_saw(harness: Rai
 # --- Refunds (#210) ---------------------------------------------------------------------
 
 
+def _paid(h: RailHarness, payment_id: PaymentId) -> str | None:
+    """The rail's own id for the charge, as the Payment holds it."""
+    charge = h.rail.get_charge(TENANT, payment_id)
+    return None if charge is None else charge.rail_payment_id
+
+
 def _refund(h: RailHarness, payment_id: PaymentId, refund_id: str, minor: int = 10_000):  # type: ignore[no-untyped-def]
     amount = Money(minor=minor, currency=AMOUNT.currency)
     rid = RefundId(f"{refund_id}{h.run}")
-    return h.rail.refund(TENANT, payment_id, rid, amount, IdempotencyKey(f"r_{rid}"))
+    return h.rail.refund(
+        TENANT, payment_id, _paid(h, payment_id), rid, amount, IdempotencyKey(f"r_{rid}")
+    )
 
 
 def test_a_refund_of_a_payment_the_rail_never_saw_fails_with_a_code(harness: RailHarness) -> None:
@@ -373,7 +381,7 @@ def test_a_refund_of_a_payment_the_rail_never_saw_fails_with_a_code(harness: Rai
     refund = _refund(harness, payment_id, "rfd_never")
 
     assert (refund.status, bool(refund.failure_code)) == ("failed", True)
-    assert harness.rail.get_refund(TENANT, payment_id, refund.refund_id) is None
+    assert harness.rail.get_refund(TENANT, payment_id, None, refund.refund_id) is None
 
 
 def test_a_payment_still_in_its_notice_period_cannot_be_refunded(harness: RailHarness) -> None:
@@ -404,7 +412,8 @@ def test_a_settled_payment_is_refunded_once_however_often_it_is_asked(
     assert first.status == "processed" and again == first
     assert rest.status == "processed"
     assert (over.status, bool(over.failure_code)) == ("failed", True)
-    assert harness.rail.get_refund(TENANT, payment_id, first.refund_id) == first
+    paid = _paid(harness, payment_id)
+    assert harness.rail.get_refund(TENANT, payment_id, paid, first.refund_id) == first
 
 
 @pytest.mark.contract

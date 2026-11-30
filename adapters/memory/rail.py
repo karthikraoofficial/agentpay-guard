@@ -217,6 +217,7 @@ class MockRail:
         self,
         tenant_id: TenantId,
         payment_id: PaymentId,
+        rail_payment_id: str | None,
         refund_id: RefundId,
         amount: Money,
         idempotency_key: IdempotencyKey,
@@ -262,7 +263,11 @@ class MockRail:
             return answer
 
     def get_refund(
-        self, tenant_id: TenantId, payment_id: PaymentId, refund_id: RefundId
+        self,
+        tenant_id: TenantId,
+        payment_id: PaymentId,
+        rail_payment_id: str | None,
+        refund_id: RefundId,
     ) -> RailRefund | None:
         with self._lock:
             done = self._refunds.get((tenant_id, refund_id))

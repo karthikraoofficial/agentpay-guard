@@ -13,6 +13,7 @@ returned when probed:
 - Refunds (#210): `POST /payments/{id}/refund` on a captured payment makes a refund,
   `GET /payments/{id}/refunds` lists them. A refund of an uncaptured payment, or beyond
   what is left of it, is a 400 `BAD_REQUEST_ERROR`.
+- `GET /payments/{id}` is never behind, unlike the receipt search (#333, probed 2026-11-30).
 - One-time UPI (#303, probed 2026-11-29): `POST /payments/create/upi` answers only the
   payment's id, whatever the address. A `failure@` payment then fails `BAD_REQUEST_ERROR`;
   any other is captured. A paid order refuses another collect; an order whose payment
@@ -140,6 +141,11 @@ class FakeRazorpay:
             return _collection(self.refunds.get(parts[1], []))
         if request.method == "GET" and len(parts) == 3 and parts[2] == "payments":
             return _collection(self.payments.get(parts[1], []))
+        if request.method == "GET" and len(parts) == 2 and parts[0] == "payments":
+            paid = next((p for i in self.payments.values() for p in i if p["id"] == parts[1]), None)
+            return (
+                httpx.Response(200, json=paid) if paid else _error(400, "BAD_REQUEST_ERROR", "NA")
+            )
         if request.method == "GET" and len(parts) == 2 and parts[0] == "customers":
             customer = {"id": parts[1], "email": self.EMAIL, "contact": self.CONTACT}
             return httpx.Response(200, json=customer)
