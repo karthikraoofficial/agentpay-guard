@@ -6,7 +6,8 @@ from typing import get_args
 
 import pytest
 
-from demo.scenario import SCHEMA, AgentTool, catalogue, schema_text
+from demo.modes import MODE_REASONS, in_mode, mode_reasons_text, why_not
+from demo.scenario import SCHEMA, AgentTool, PaymentMode, Scenario, catalogue, schema_text
 from guard_mcp.tools import TOOLS
 
 
@@ -169,3 +170,143 @@ def test_a_real_upi_scenario_has_nothing_of_the_mock_rails(
 
     with pytest.raises(ValueError, match="real"):
         catalogue(tmp_path)
+
+
+# --- Payment modes (#305) --------------------------------------------------------------
+
+MODES: tuple[PaymentMode, ...] = get_args(PaymentMode)
+MORE_MODES = {
+    "A2": ["simulated_card", "simulated_upi"],
+    **{
+        id_: ["simulated_card", "simulated_upi", "real_upi"]
+        for id_ in ("C1", "C4", "E6", "F1", "F3", "H1")
+    },
+    "F10": ["simulated_upi"],
+    "F11": ["real_card"],
+    "F12": ["real_upi"],
+    "F13": ["real_upi"],
+}
+
+
+def edited(scenario_id: str, **changes: object) -> Scenario:
+    raw = json.loads(Path(f"demo/scenarios/{scenario_id}.json").read_text(encoding="utf-8"))
+    return Scenario.model_validate(raw | changes)
+
+
+def test_each_scenario_declares_its_payment_modes() -> None:
+    declared = {id_: s.payment_modes for id_, s in catalogue().items()}
+
+    assert declared == {id_: MORE_MODES.get(id_, ["simulated_card"]) for id_ in declared}
+
+
+def test_a_mode_is_greyed_out_with_a_one_line_reason_exactly_when_it_isnt_declared() -> None:
+    for scenario in catalogue().values():
+        for mode in MODES:
+            reason = why_not(scenario, mode)
+            assert (reason is None) == (mode in scenario.payment_modes), (scenario.id, mode)
+            assert reason is None or (len(reason) <= 80 and "\n" not in reason), reason
+
+
+@pytest.mark.parametrize(
+    ("scenario_id", "mode", "reason"),
+    [
+        ("G1", "real_upi", "Disputes: simulated only."),
+        ("G1", "real_card", "Disputes: simulated only."),
+        ("G1", "simulated_upi", "Disputes: simulated card only."),
+        ("B1", "simulated_upi", "No payment is made here, so the mode would change nothing."),
+        ("B1", "real_upi", "No payment is made here, so the mode would change nothing."),
+        ("F4", "real_upi", "Demo controls: simulated card only."),
+        ("F6", "real_card", "The bank's answer is scripted: simulated card only."),
+        ("A2", "real_upi", "Earlier payments are set up: simulated only."),
+        ("F1", "real_card", "A real card isn't debited for 36 hours: see F11."),
+        ("F2", "simulated_upi", "Written for a simulated card payment."),
+        ("F10", "simulated_card", "This journey is about UPI."),
+        ("F10", "real_upi", "The same journey on real UPI is F12."),
+        ("F12", "simulated_upi", "The same journey on simulated UPI is F10."),
+        ("F13", "simulated_upi", "This journey is about a real UPI decline."),
+        ("F11", "simulated_card", "This journey is about a real card."),
+        ("F11", "real_upi", "This journey is about a real card."),
+    ],
+)
+def test_the_reason_a_mode_is_greyed_out(scenario_id: str, mode: PaymentMode, reason: str) -> None:
+    assert why_not(catalogue()[scenario_id], mode) == reason
+
+
+def test_the_committed_reasons_are_the_rules() -> None:
+    assert MODE_REASONS.read_text(encoding="utf-8") == mode_reasons_text(), (
+        "demo/mode-reasons.json is stale: run `uv run python -m demo.scenario --write-schema`"
+    )
+
+
+def test_in_a_upi_mode_asha_approves_each_payment_just_after_it_is_made() -> None:
+    h1 = catalogue()["H1"]
+
+    for mode in ("simulated_upi", "real_upi"):
+        played = in_mode(h1, mode)
+        assert played.payment_modes == [mode]
+        steps = [s.model_dump() for s in played.steps]
+        assert [s.get("action") for s in steps][:4] == [None, None, "approve_upi", None]
+        assert [s for s in steps if s.get("action") != "approve_upi"] == [
+            s.model_dump() for s in h1.steps
+        ]
+        assert steps[2]["chat"]
+        assert played.expected == h1.expected
+
+
+def test_a_journey_about_upi_gets_no_second_approval() -> None:
+    f12 = catalogue()["F12"]
+
+    assert in_mode(f12, "real_upi") == f12
+
+
+def test_scripted_verdicts_still_name_their_cart_check_in_a_upi_mode() -> None:
+    a2 = in_mode(catalogue()["A2"], "simulated_upi")
+
+    assert list(a2.scripted_verdicts()) == [0]
+
+
+def test_a_mode_the_scenario_does_not_declare_cant_be_played() -> None:
+    with pytest.raises(ValueError, match="simulated card only"):
+        in_mode(catalogue()["F4"], "real_upi")
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_scenario_in_a_declared_mode_keeps_its_rules(mode: PaymentMode) -> None:
+    for scenario in catalogue().values():
+        if mode in scenario.payment_modes:
+            played = in_mode(scenario, mode)
+            assert played.mode == mode
+            assert Scenario.model_validate(played.model_dump()) == played
+
+
+@pytest.mark.parametrize("modes", [[], ["simulated_card", "simulated_card"], ["simulated"]])
+def test_modes_are_named_once_each(modes: list[str]) -> None:
+    with pytest.raises(ValueError, match="payment_modes"):
+        edited("F1", payment_modes=modes)
+
+
+@pytest.mark.parametrize(
+    ("scenario_id", "modes", "why"),
+    [
+        ("A2", ["simulated_card", "real_upi"], "history"),
+        ("F4", ["simulated_card", "real_upi"], "demo_controls"),
+        ("F4", ["simulated_card", "simulated_upi"], "demo_controls"),
+        ("F6", ["simulated_card", "simulated_upi"], "mock card"),
+        ("G1", ["simulated_card", "simulated_upi"], "Dispute"),
+        ("G10", ["simulated_card", "real_upi"], "Dispute"),
+        ("G10", ["simulated_card", "simulated_upi"], "Dispute"),
+        ("B1", ["simulated_card", "simulated_upi"], "no Payment"),
+        ("F10", ["simulated_card"], "UPI"),
+        ("F10", ["simulated_card", "simulated_upi"], "UPI"),
+        ("F1", ["simulated_card", "real_card"], "real_card"),
+        # Each of these breaks one rule only.
+        ("F12", ["real_upi", "simulated_upi"], "one UPI mode"),
+        ("F12", ["simulated_card"], "one UPI mode"),
+        ("F12", ["simulated_upi"], "goes with simulated_upi"),
+    ],
+)
+def test_a_mode_a_journey_cant_play_is_refused(
+    scenario_id: str, modes: list[str], why: str
+) -> None:
+    with pytest.raises(ValueError, match=why):
+        edited(scenario_id, payment_modes=modes)

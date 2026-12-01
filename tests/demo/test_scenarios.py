@@ -4,6 +4,7 @@ app, ends with its expected result (#273). This is the one place a journey is pr
 Each time a run waits, the test plays the worker and the people, as the demo CLI tests do.
 """
 
+import json
 from datetime import timedelta
 
 import pytest
@@ -16,6 +17,7 @@ from core.domain.payments import PaymentId
 from core.ports import ModelSpendCapReached
 from demo.__main__ import main, run_scenario
 from demo.engine import Card, Run, play
+from demo.modes import in_mode
 from demo.scenario import Scenario, catalogue
 from tests.adapters.fake_razorpay import FakeRazorpay
 from tests.adapters.test_razorpay_rail import KEY_ID, KEY_SECRET
@@ -26,7 +28,8 @@ from tests.demo.operator import InboxSender, Operator, demo_keys, webhook_inbox
 
 pytestmark = pytest.mark.anyio
 
-SCENARIOS = list(catalogue().values())
+# Every Scenario in every Payment mode it declares (#305).
+SCENARIOS = [in_mode(s, mode) for s in catalogue().values() for mode in s.payment_modes]
 
 
 def script_the_model(api: Api, scenario: Scenario) -> None:
@@ -35,7 +38,7 @@ def script_the_model(api: Api, scenario: Scenario) -> None:
     api.gateway.script.extend(v.upper() for v in scenario.scripted_verdicts().values())
 
 
-@pytest.mark.parametrize("scenario", SCENARIOS, ids=[s.id for s in SCENARIOS])
+@pytest.mark.parametrize("scenario", SCENARIOS, ids=[f"{s.id}-{s.mode}" for s in SCENARIOS])
 async def test_each_scenario_ends_with_its_expected_result(
     api: Api, razorpay: FakeRazorpay, scenario: Scenario
 ) -> None:
@@ -637,3 +640,65 @@ async def test_the_cli_answers_a_real_upi_step_with_razorpays_test_address(
 
     assert code == 0, out
     assert f"Asha answers on UPI with the test address {address}" in "\n".join(out)
+
+
+@pytest.mark.parametrize(
+    "scenario", [s for s in catalogue().values() if len(s.payment_modes) > 1], ids=lambda s: s.id
+)
+async def test_the_payment_mode_never_changes_a_decision(
+    api: Api, razorpay: FakeRazorpay, scenario: Scenario
+) -> None:
+    found: dict[str, list[object]] = {}
+    for mode in scenario.payment_modes:
+        played = in_mode(scenario, mode)
+        keys = demo_keys(api, razorpay if played.real else None)
+        operator = Operator(api, [], None, razorpay if played.real else None)
+        script_the_model(api, played)
+        async with clients(api, keys) as (agent, tenant):
+            run = Run(played, agent=agent, tenant=tenant, now=api.clock.now, people="engine")
+            cards = await play(run, wait=operator.wait, patience=20)
+        assert cards[-1].mismatches == []
+        found[mode] = [
+            (d.outcome, d.reason_codes, d.policy_pack, d.pack_hash, d.rule_results)
+            for d in (card.decision for card in cards)
+            if d is not None
+        ]
+
+    card, *others = found.values()
+    assert card and all(other == card for other in others)
+
+
+@pytest.mark.parametrize("mode", ["simulated_upi", "real_upi"])
+async def test_a_upi_run_of_a_card_story_is_paid_by_its_one_approval(
+    api: Api, razorpay: FakeRazorpay, mode: str
+) -> None:
+    real = razorpay if mode == "real_upi" else None
+    keys = demo_keys(api, real)
+    async with clients(api, keys) as (agent, tenant):
+        played = in_mode(catalogue()["F1"], mode)  # type: ignore[arg-type]
+        run = Run(played, agent=agent, tenant=tenant, now=api.clock.now, people="engine")
+        cards = await play(run, wait=Operator(api, [], None, real).wait, patience=20)
+
+    [asked] = [card for card in cards if card.upi]
+    assert asked.call is not None
+    assert asked.call.response["rail"] == ("razorpay" if real else "mock")
+    assert len(razorpay.orders) == (1 if real else 0)
+
+
+async def test_earlier_payments_on_upi_were_approved_too(api: Api, keys: tuple[str, str]) -> None:
+    """A2's history: on UPI an unapproved Payment would fail and Void its Decision."""
+    played = in_mode(catalogue()["A2"], "simulated_upi")
+    script_the_model(api, played)
+    async with clients(api, keys) as (agent, tenant):
+        run = Run(played, agent=agent, tenant=tenant, now=api.clock.now, people="engine")
+        await run.next()
+        with api.store.transaction(api.tenants[-1]) as tx:
+            rows, _ = tx.read_audit_chain()
+            payments = {
+                json.loads(row.body)["payment"]["payment_id"]
+                for row in rows
+                if row.kind == "payment"
+            }
+            [paid] = [tx.get_payment(PaymentId(payment_id)) for payment_id in payments]
+
+    assert paid is not None and paid.upi_address is not None

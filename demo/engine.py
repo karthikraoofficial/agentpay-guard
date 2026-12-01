@@ -34,6 +34,7 @@ from demo.scenario import (
     REAL_UPI_DECLINES,
     REGISTER_AGENT,
     UPI_ACTIONS,
+    UPI_APPROVES,
     AgentStep,
     ChatLine,
     FastForward,
@@ -737,6 +738,15 @@ class Run:
         if paid.is_error:
             code = (paid.structured_content or {}).get("code", "TOOL_ERROR")
             raise StepFailed(step, f"earlier payment {i + 1} couldn't be paid ({code})")
+        if self.scenario.setup.card == ONE_TIME_UPI:
+            # On UPI Asha approved that one too, or it would fail when its window ends.
+            payment_id = (paid.structured_content or {})["payment_id"]
+            await self._post(
+                step,
+                f"/v1/payments/{payment_id}/upi-collect",
+                {"upi_address": UPI_APPROVES},
+                f"{key}-history-{i}-upi",
+            )
 
     # --- Agent tool steps -----------------------------------------------------------------
 

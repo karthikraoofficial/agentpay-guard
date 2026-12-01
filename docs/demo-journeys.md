@@ -342,6 +342,8 @@ From ₹2,000 upwards, ShopBot must show the Guard what Asha asked for and what 
 **Guard's answer:** After a few failures a safety switch (circuit breaker) trips: new payments are refused immediately with "try again in a minute" instead of hanging. **Decisions keep working throughout**, because they never depend on the bank.
 **Why it matters:** One failing partner doesn't freeze everything, and nothing is left half-done. *Demo control:* "take the bank down" for 60 seconds, with a 5-minute cooldown, and a banner for every visitor.
 
+*Payment mode: A2, C1, C4, E6, F1, F3 and H1 can also be played on simulated UPI, and all but A2 on real UPI (Razorpay's test mode). The story and the Guard's answer are the same; Asha approves the payment on her phone too. Every other journey plays in one mode, and `/demo` says why.*
+
 ### F10. Asha pays by UPI and approves on her phone ✅
 **Story:** Asha pays by one-time UPI instead of a card. ShopBot is allowed to buy her ₹1,250 grocery order, but the payment waits until she approves it on her phone: she types her UPI address and approves. Later the wallet app refunds ₹500 of it.
 **Guard's answer:** Allow, exactly as on a card. The Payment stays scheduled until Asha approves at the bank, then it is taken. Only her address's masked form is kept. Had she declined, or not answered within the 15-minute Payment window, the Payment would fail and the allow be released, never charged late.
@@ -355,7 +357,7 @@ From ₹2,000 upwards, ShopBot must show the Guard what Asha asked for and what 
 ### F12. Asha pays by real UPI through Razorpay ✅
 **Story:** F10 again, but through Razorpay's own test mode. ShopBot is allowed to buy Asha's ₹1,250 grocery order, she gives a UPI address on her phone, and Razorpay takes the payment. Later the wallet app refunds ₹500 of it.
 **Guard's answer:** Allow, exactly as on the pretend bank. The Payment and the Refund each show their real Razorpay id, and each settles only when Razorpay says so, in a signed webhook or when the Guard asks it (the refund's webhook takes about half a minute).
-**Why it matters:** The one journey that is real from end to end: the Decision, the collect request, the capture and the refund. Only Razorpay's two test addresses are taken, so a visitor's own never leaves us. If she declines here, the run ends at the failed Payment and says so. It is listed only where Razorpay is set up, and real runs are limited.
+**Why it matters:** Real from end to end: the Decision, the collect request, the capture and the refund. Only Razorpay's two test addresses are taken, so a visitor's own never leaves us. If she declines here, the run ends at the failed Payment and says so. It is listed only where Razorpay is set up, and real runs are limited.
 
 ### F13. Asha declines a real UPI payment ✅
 **Story:** ShopBot is allowed to buy Asha's ₹1,250 grocery order, and she declines it on her phone.

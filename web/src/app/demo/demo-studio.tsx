@@ -26,7 +26,16 @@ import {
   type Verification,
 } from "@/lib/runner-api";
 import { PLAYLISTS, playlistById, playlistScenarios, type Playlist } from "@/lib/playlists";
-import { isRealUpi, SCENARIOS, SPEAKER_NAMES, type Scenario } from "@/lib/scenarios";
+import {
+  isRealMode,
+  MODE_NAMES,
+  type PaymentMode,
+  PAYMENT_MODES,
+  SCENARIOS,
+  SPEAKER_NAMES,
+  type Scenario,
+  whyNot,
+} from "@/lib/scenarios";
 
 import { JourneyPicker } from "../journey-picker";
 
@@ -41,6 +50,7 @@ type Pane = "chat" | "phone" | "inspector";
 
 type Run = {
   scenario: Scenario;
+  mode: PaymentMode;
   runId: string | null;
   steps: number;
   cards: Card[];
@@ -133,12 +143,14 @@ function Studio() {
     if (current.current) current.current = { ...current.current, ...change };
   }
 
-  function choose(scenario: Scenario | null, playlist: Run["playlist"] = null) {
+  // Without a mode, the Scenario's own first one: a playlist plays each journey as written.
+  function choose(scenario: Scenario | null, playlist: Run["playlist"] = null, mode?: PaymentMode) {
     generation.current += 1;
     setPane("chat");
     const fresh: Run | null =
       scenario && {
         scenario,
+        mode: mode ?? scenario.payment_modes[0],
         runId: null,
         steps: scenario.steps.length + 1,
         cards: [],
@@ -171,7 +183,7 @@ function Studio() {
   }
 
   // /demo?playlist=pitch plays that playlist (the home page's "Try the demo"), and
-  // /demo?scenario=A1 opens that journey.
+  // /demo?scenario=A1 opens that journey, with &mode=simulated_upi in that Payment mode.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const playlist = playlistById(params.get("playlist"));
@@ -179,7 +191,10 @@ function Studio() {
     // After the first render, which prerendered the picker without the URL.
     const opened = window.setTimeout(() => {
       if (playlist) startPlaylist(playlist);
-      else if (scenario) choose(scenario);
+      else if (scenario) {
+        const asked = PAYMENT_MODES.find((m) => m === params.get("mode"));
+        choose(scenario, null, asked && whyNot(scenario, asked) === null ? asked : undefined);
+      }
     }, 0);
     return () => window.clearTimeout(opened);
     // Once, on arrival.
@@ -195,9 +210,15 @@ function Studio() {
     update(gen, { busy: true, failure: null });
     let runId = r.runId;
     if (runId === null) {
-      const started = await startRun(r.scenario.id);
+      const started = await startRun(r.scenario.id, r.mode);
       if (!started.ok) {
         update(gen, { busy: false, failure: started.failure, playing: false });
+        return false;
+      }
+      // A runner from before #305 ignores the mode: never show a run as one it isn't.
+      if ((started.data.payment_mode ?? r.scenario.payment_modes[0]) !== r.mode) {
+        const failure: Failure = { kind: "failed", detail: "this demo can't play that Payment mode yet" };
+        update(gen, { busy: false, failure, playing: false });
         return false;
       }
       runId = started.data.run_id;
@@ -278,7 +299,7 @@ function Studio() {
     if (resume && ok && gen === generation.current) void play();
   }
 
-  if (run === null) return <Picker onChoose={(s) => choose(s)} onPlaylist={startPlaylist} />;
+  if (run === null) return <Picker onChoose={(s, mode) => choose(s, null, mode)} onPlaylist={startPlaylist} />;
   const upNext = run.playlist ? playlistScenarios(run.playlist.playlist)[run.playlist.index + 1] : undefined;
 
   const finished = run.cards.at(-1)?.finished ?? false;
@@ -297,7 +318,16 @@ function Studio() {
           <PlaylistProgress playlist={run.playlist.playlist} index={run.playlist.index} />
         )}
         <h1 className="text-xl font-semibold">
-          {run.scenario.id}. {run.scenario.title}
+          {run.scenario.id}. {run.scenario.title}{" "}
+          <span
+            className={`ml-1 inline-block rounded-full border px-2 py-0.5 align-middle text-xs font-normal ${
+              isRealMode(run.mode)
+                ? "border-violet-600 text-violet-700 dark:text-violet-300"
+                : "border-neutral-400 text-neutral-600 dark:text-neutral-400"
+            }`}
+          >
+            {MODE_NAMES[run.mode]}
+          </span>
         </h1>
         <p className="max-w-3xl text-sm text-neutral-700 dark:text-neutral-300">{run.scenario.story}</p>
         <div className="flex flex-wrap items-center gap-2">
@@ -373,7 +403,7 @@ function Studio() {
           <h2 className="mb-2 text-sm font-semibold text-neutral-500">Chat: Asha and ShopBot</h2>
           <Chat
             cards={run.cards}
-            realUpi={isRealUpi(run.scenario)}
+            realUpi={run.mode === "real_upi"}
             waiting={run.waiting}
             busy={run.busy}
             onPress={() => void press()}
@@ -382,7 +412,7 @@ function Studio() {
         </section>
         <section className={`${pane === "phone" ? "" : "hidden"} min-w-0 md:block`} aria-label="Phone">
           <h2 className="mb-2 text-sm font-semibold text-neutral-500">Asha&apos;s phone</h2>
-          <Phone card={asking} busy={run.busy} realUpi={isRealUpi(run.scenario)} onUpi={(address) => void answerUpi(address)} />
+          <Phone card={asking} busy={run.busy} realUpi={run.mode === "real_upi"} onUpi={(address) => void answerUpi(address)} />
         </section>
         <section className={`${pane === "inspector" ? "" : "hidden"} min-w-0 md:block`} aria-label="Guard inspector">
           <h2 className="mb-2 text-sm font-semibold text-neutral-500">Guard inspector</h2>
@@ -403,10 +433,12 @@ function Picker({
   onChoose,
   onPlaylist,
 }: {
-  onChoose: (s: Scenario) => void;
+  onChoose: (s: Scenario, mode: PaymentMode) => void;
   onPlaylist: (p: Playlist) => void;
 }) {
-  // Real journeys are listed only once the runner says Razorpay is set up (#301, #304).
+  const [instrument, setInstrument] = useState<"card" | "upi">("card");
+  const [onRealRail, setOnRealRail] = useState(false);
+  // Real modes appear only once the runner says Razorpay is set up (#301, #304).
   const [real, setReal] = useState({ card: false, upi: false });
   useEffect(() => {
     let live = true;
@@ -417,6 +449,7 @@ function Picker({
       live = false;
     };
   }, []);
+  const mode: PaymentMode = `${onRealRail && real[instrument] ? "real" : "simulated"}_${instrument}`;
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-10">
       <header className="flex flex-col gap-2">
@@ -458,8 +491,66 @@ function Picker({
           </ul>
         </section>
       )}
-      <JourneyPicker onChoose={onChoose} realCard={real.card} realUpi={real.upi} />
+      <section className="flex flex-col gap-3" aria-label="Payment mode">
+        <h2 className="font-semibold">How Asha pays</h2>
+        <div className="flex flex-wrap gap-x-8 gap-y-3">
+          <Choice
+            legend="With"
+            name="instrument"
+            value={instrument}
+            options={[
+              ["card", "Card"],
+              ["upi", "UPI"],
+            ]}
+            onPick={(v) => setInstrument(v)}
+          />
+          {real[instrument] && (
+            <Choice
+              legend="Money moves on"
+              name="rail"
+              value={onRealRail ? "real" : "simulated"}
+              options={[
+                ["simulated", "Simulated rail"],
+                ["real", "Real Razorpay test mode"],
+              ]}
+              onPick={(v) => setOnRealRail(v === "real")}
+            />
+          )}
+        </div>
+        <p className="text-sm text-neutral-600 dark:text-neutral-400" aria-live="polite">
+          {SCENARIOS.filter((s) => whyNot(s, mode) === null).length} of {SCENARIOS.length} journeys play on{" "}
+          {MODE_NAMES[mode]}. The Guard decides the same way in every mode.
+        </p>
+      </section>
+      <JourneyPicker onChoose={(s) => onChoose(s, mode)} mode={mode} />
     </main>
+  );
+}
+
+// One either/or choice, as a row of radio buttons.
+function Choice<T extends string>({
+  legend,
+  name,
+  value,
+  options,
+  onPick,
+}: {
+  legend: string;
+  name: string;
+  value: T;
+  options: [T, string][];
+  onPick: (value: T) => void;
+}) {
+  return (
+    <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+      <legend className="mb-1 text-neutral-600 dark:text-neutral-400">{legend}</legend>
+      {options.map(([id, label]) => (
+        <label key={id} className="flex cursor-pointer items-center gap-2 py-1">
+          <input type="radio" name={name} checked={value === id} onChange={() => onPick(id)} />
+          {label}
+        </label>
+      ))}
+    </fieldset>
   );
 }
 

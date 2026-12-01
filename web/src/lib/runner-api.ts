@@ -1,6 +1,6 @@
 // The Demo runner (ADR-0031): the /demo page starts a run for a Scenario and asks for one
 // step at a time. The runner holds the Demo Tenant's keys; the browser never sees one.
-import type { ChatLine } from "@/lib/scenarios";
+import type { ChatLine, PaymentMode } from "@/lib/scenarios";
 
 const RUNNER_URL = process.env.NEXT_PUBLIC_DEMO_RUNNER_URL ?? "http://localhost:8100";
 
@@ -108,7 +108,7 @@ export type IntentVerdict = "match" | "mismatch" | "unknown";
 
 export type ConsentStatus ="pending" | "approved" | "declined" | "expired" | "blocked";
 
-export type Started = { run_id: string; scenario: string; steps: number };
+export type Started = { run_id: string; scenario: string; payment_mode: PaymentMode; steps: number };
 
 // The inspector's Verify / Replay button: both answers.
 export type Verification = {
@@ -165,8 +165,8 @@ async function post<T>(path: string, body: Json): Promise<Result<T>> {
   return { ok: false, failure: { kind: "failed", detail } };
 }
 
-export function startRun(scenario: string): Promise<Result<Started>> {
-  return post("/runs", { scenario });
+export function startRun(scenario: string, mode: PaymentMode): Promise<Result<Started>> {
+  return post("/runs", { scenario, payment_mode: mode });
 }
 
 // `step` is the step the page means: asking again for the one just run gives its card

@@ -1,0 +1,309 @@
+{
+  "A1": {
+    "real_card": "Demo controls: simulated card only.",
+    "real_upi": "Demo controls: simulated card only.",
+    "simulated_upi": "Demo controls: simulated card only."
+  },
+  "A2": {
+    "real_card": "Earlier payments are set up: simulated only.",
+    "real_upi": "Earlier payments are set up: simulated only."
+  },
+  "B1": {
+    "real_card": "No payment is made here, so the mode would change nothing.",
+    "real_upi": "No payment is made here, so the mode would change nothing.",
+    "simulated_upi": "No payment is made here, so the mode would change nothing."
+  },
+  "B10": {
+    "real_card": "No payment is made here, so the mode would change nothing.",
+    "real_upi": "No payment is made here, so the mode would change nothing.",
+    "simulated_upi": "No payment is made here, so the mode would change nothing."
+  },
+  "B2": {
+    "real_card": "No payment is made here, so the mode would change nothing.",
+    "real_upi": "No payment is made here, so the mode would change nothing.",
+    "simulated_upi": "No payment is made here, so the mode would change nothing."
+  },
+  "B3": {
+    "real_card": "No payment is made here, so the mode would change nothing.",
+    "real_upi": "No payment is made here, so the mode would change nothing.",
+    "simulated_upi": "No payment is made here, so the mode would change nothing."
+  },
+  "B4": {
+    "real_card": "No payment is made here, so the mode would change nothing.",
+    "real_upi": "No payment is made here, so the mode would change nothing.",
+    "simulated_upi": "No payment is made here, so the mode would change nothing."
+  },
+  "B5": {
+    "real_card": "No payment is made here, so the mode would change nothing.",
+    "real_upi": "No payment is made here, so the mode would change nothing.",
+    "simulated_upi": "No payment is made here, so the mode would change nothing."
+  },
+  "B6": {
+    "real_card": "No payment is made here, so the mode would change nothing.",
+    "real_upi": "No payment is made here, so the mode would change nothing.",
+    "simulated_upi": "No payment is made here, so the mode would change nothing."
+  },
+  "B7": {
+    "real_card": "No payment is made here, so the mode would change nothing.",
+    "real_upi": "No payment is made here, so the mode would change nothing.",
+    "simulated_upi": "No payment is made here, so the mode would change nothing."
+  },
+  "B8": {
+    "real_card": "No payment is made here, so the mode would change nothing.",
+    "real_upi": "No payment is made here, so the mode would change nothing.",
+    "simulated_upi": "No payment is made here, so the mode would change nothing."
+  },
+  "B9": {
+    "real_card": "No payment is made here, so the mode would change nothing.",
+    "real_upi": "No payment is made here, so the mode would change nothing.",
+    "simulated_upi": "No payment is made here, so the mode would change nothing."
+  },
+  "C1": {
+    "real_card": "A real card isn't debited for 36 hours: see F11."
+  },
+  "C2": {
+    "real_card": "Earlier payments are set up: simulated only.",
+    "real_upi": "Earlier payments are set up: simulated only.",
+    "simulated_upi": "Written for a simulated card payment."
+  },
+  "C3": {
+    "real_card": "No payment is made here, so the mode would change nothing.",
+    "real_upi": "No payment is made here, so the mode would change nothing.",
+    "simulated_upi": "No payment is made here, so the mode would change nothing."
+  },
+  "C4": {
+    "real_card": "A real card isn't debited for 36 hours: see F11."
+  },
+  "C5": {
+    "real_card": "No payment is made here, so the mode would change nothing.",
+    "real_upi": "No payment is made here, so the mode would change nothing.",
+    "simulated_upi": "No payment is made here, so the mode would change nothing."
+  },
+  "C6": {
+    "real_card": "No payment is made here, so the mode would change nothing.",
+    "real_upi": "No payment is made here, so the mode would change nothing.",
+    "simulated_upi": "No payment is made here, so the mode would change nothing."
+  },
+  "D1": {
+    "real_card": "No payment is made here, so the mode would change nothing.",
+    "real_upi": "No payment is made here, so the mode would change nothing.",
+    "simulated_upi": "No payment is made here, so the mode would change nothing."
+  },
+  "D2": {
+    "real_card": "No payment is made here, so the mode would change nothing.",
+    "real_upi": "No payment is made here, so the mode would change nothing.",
+    "simulated_upi": "No payment is made here, so the mode would change nothing."
+  },
+  "D3": {
+    "real_card": "No payment is made here, so the mode would change nothing.",
+    "real_upi": "No payment is made here, so the mode would change nothing.",
+    "simulated_upi": "No payment is made here, so the mode would change nothing."
+  },
+  "D4": {
+    "real_card": "No payment is made here, so the mode would change nothing.",
+    "real_upi": "No payment is made here, so the mode would change nothing.",
+    "simulated_upi": "No payment is made here, so the mode would change nothing."
+  },
+  "D5": {
+    "real_card": "No payment is made here, so the mode would change nothing.",
+    "real_upi": "No payment is made here, so the mode would change nothing.",
+    "simulated_upi": "No payment is made here, so the mode would change nothing."
+  },
+  "D6": {
+    "real_card": "No payment is made here, so the mode would change nothing.",
+    "real_upi": "No payment is made here, so the mode would change nothing.",
+    "simulated_upi": "No payment is made here, so the mode would change nothing."
+  },
+  "D7": {
+    "real_card": "No payment is made here, so the mode would change nothing.",
+    "real_upi": "No payment is made here, so the mode would change nothing.",
+    "simulated_upi": "No payment is made here, so the mode would change nothing."
+  },
+  "E1": {
+    "real_card": "Demo controls: simulated card only.",
+    "real_upi": "Demo controls: simulated card only.",
+    "simulated_upi": "Demo controls: simulated card only."
+  },
+  "E2": {
+    "real_card": "No payment is made here, so the mode would change nothing.",
+    "real_upi": "No payment is made here, so the mode would change nothing.",
+    "simulated_upi": "No payment is made here, so the mode would change nothing."
+  },
+  "E3": {
+    "real_card": "No payment is made here, so the mode would change nothing.",
+    "real_upi": "No payment is made here, so the mode would change nothing.",
+    "simulated_upi": "No payment is made here, so the mode would change nothing."
+  },
+  "E4": {
+    "real_card": "No payment is made here, so the mode would change nothing.",
+    "real_upi": "No payment is made here, so the mode would change nothing.",
+    "simulated_upi": "No payment is made here, so the mode would change nothing."
+  },
+  "E5": {
+    "real_card": "No payment is made here, so the mode would change nothing.",
+    "real_upi": "No payment is made here, so the mode would change nothing.",
+    "simulated_upi": "No payment is made here, so the mode would change nothing."
+  },
+  "E6": {
+    "real_card": "A real card isn't debited for 36 hours: see F11."
+  },
+  "F1": {
+    "real_card": "A real card isn't debited for 36 hours: see F11."
+  },
+  "F10": {
+    "real_card": "This journey is about UPI.",
+    "real_upi": "The same journey on real UPI is F12.",
+    "simulated_card": "This journey is about UPI."
+  },
+  "F11": {
+    "real_upi": "This journey is about a real card.",
+    "simulated_card": "This journey is about a real card.",
+    "simulated_upi": "This journey is about a real card."
+  },
+  "F12": {
+    "real_card": "This journey is about UPI.",
+    "simulated_card": "This journey is about UPI.",
+    "simulated_upi": "The same journey on simulated UPI is F10."
+  },
+  "F13": {
+    "real_card": "This journey is about UPI.",
+    "simulated_card": "This journey is about UPI.",
+    "simulated_upi": "This journey is about a real UPI decline."
+  },
+  "F2": {
+    "real_card": "A real card isn't debited for 36 hours: see F11.",
+    "real_upi": "Written for a simulated card payment.",
+    "simulated_upi": "Written for a simulated card payment."
+  },
+  "F3": {
+    "real_card": "A real card isn't debited for 36 hours: see F11."
+  },
+  "F4": {
+    "real_card": "Demo controls: simulated card only.",
+    "real_upi": "Demo controls: simulated card only.",
+    "simulated_upi": "Demo controls: simulated card only."
+  },
+  "F5": {
+    "real_card": "Demo controls: simulated card only.",
+    "real_upi": "Demo controls: simulated card only.",
+    "simulated_upi": "Demo controls: simulated card only."
+  },
+  "F6": {
+    "real_card": "The bank's answer is scripted: simulated card only.",
+    "real_upi": "The bank's answer is scripted: simulated card only.",
+    "simulated_upi": "The bank's answer is scripted: simulated card only."
+  },
+  "F7": {
+    "real_card": "Demo controls: simulated card only.",
+    "real_upi": "Demo controls: simulated card only.",
+    "simulated_upi": "Demo controls: simulated card only."
+  },
+  "F8": {
+    "real_card": "Demo controls: simulated card only.",
+    "real_upi": "Demo controls: simulated card only.",
+    "simulated_upi": "Demo controls: simulated card only."
+  },
+  "F9": {
+    "real_card": "Demo controls: simulated card only.",
+    "real_upi": "Demo controls: simulated card only.",
+    "simulated_upi": "Demo controls: simulated card only."
+  },
+  "G1": {
+    "real_card": "Disputes: simulated only.",
+    "real_upi": "Disputes: simulated only.",
+    "simulated_upi": "Disputes: simulated card only."
+  },
+  "G10": {
+    "real_card": "Disputes: simulated only.",
+    "real_upi": "Disputes: simulated only.",
+    "simulated_upi": "Disputes: simulated card only."
+  },
+  "G11": {
+    "real_card": "Disputes: simulated only.",
+    "real_upi": "Disputes: simulated only.",
+    "simulated_upi": "Disputes: simulated card only."
+  },
+  "G12": {
+    "real_card": "Disputes: simulated only.",
+    "real_upi": "Disputes: simulated only.",
+    "simulated_upi": "Disputes: simulated card only."
+  },
+  "G2": {
+    "real_card": "Disputes: simulated only.",
+    "real_upi": "Disputes: simulated only.",
+    "simulated_upi": "Disputes: simulated card only."
+  },
+  "G3": {
+    "real_card": "Disputes: simulated only.",
+    "real_upi": "Disputes: simulated only.",
+    "simulated_upi": "Disputes: simulated card only."
+  },
+  "G4": {
+    "real_card": "Disputes: simulated only.",
+    "real_upi": "Disputes: simulated only.",
+    "simulated_upi": "Disputes: simulated card only."
+  },
+  "G5": {
+    "real_card": "Disputes: simulated only.",
+    "real_upi": "Disputes: simulated only.",
+    "simulated_upi": "Disputes: simulated card only."
+  },
+  "G6": {
+    "real_card": "Disputes: simulated only.",
+    "real_upi": "Disputes: simulated only.",
+    "simulated_upi": "Disputes: simulated card only."
+  },
+  "G7": {
+    "real_card": "Disputes: simulated only.",
+    "real_upi": "Disputes: simulated only.",
+    "simulated_upi": "Disputes: simulated card only."
+  },
+  "G8": {
+    "real_card": "Disputes: simulated only.",
+    "real_upi": "Disputes: simulated only.",
+    "simulated_upi": "Disputes: simulated card only."
+  },
+  "G9": {
+    "real_card": "Disputes: simulated only.",
+    "real_upi": "Disputes: simulated only.",
+    "simulated_upi": "Disputes: simulated card only."
+  },
+  "H1": {
+    "real_card": "A real card isn't debited for 36 hours: see F11."
+  },
+  "H2": {
+    "real_card": "Demo controls: simulated card only.",
+    "real_upi": "Demo controls: simulated card only.",
+    "simulated_upi": "Demo controls: simulated card only."
+  },
+  "H3": {
+    "real_card": "Demo controls: simulated card only.",
+    "real_upi": "Demo controls: simulated card only.",
+    "simulated_upi": "Demo controls: simulated card only."
+  },
+  "H4": {
+    "real_card": "No payment is made here, so the mode would change nothing.",
+    "real_upi": "No payment is made here, so the mode would change nothing.",
+    "simulated_upi": "No payment is made here, so the mode would change nothing."
+  },
+  "H5": {
+    "real_card": "No payment is made here, so the mode would change nothing.",
+    "real_upi": "No payment is made here, so the mode would change nothing.",
+    "simulated_upi": "No payment is made here, so the mode would change nothing."
+  },
+  "H6": {
+    "real_card": "No payment is made here, so the mode would change nothing.",
+    "real_upi": "No payment is made here, so the mode would change nothing.",
+    "simulated_upi": "No payment is made here, so the mode would change nothing."
+  },
+  "H7": {
+    "real_card": "Disputes: simulated only.",
+    "real_upi": "Disputes: simulated only.",
+    "simulated_upi": "Disputes: simulated card only."
+  },
+  "H8": {
+    "real_card": "Disputes: simulated only.",
+    "real_upi": "Disputes: simulated only.",
+    "simulated_upi": "Disputes: simulated card only."
+  }
+}

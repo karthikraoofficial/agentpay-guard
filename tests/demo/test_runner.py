@@ -759,3 +759,99 @@ async def test_real_card_and_real_upi_runs_share_one_hourly_limit(
 
     assert first.status_code == 201, first.text
     assert (refused.status_code, refused.json()["code"]) == (429, "TOO_MANY_REAL_RUNS")
+
+
+# --- Payment modes (#305) --------------------------------------------------------------
+
+
+async def start_in(client: httpx.AsyncClient, scenario: str, mode: str | None) -> httpx.Response:
+    return await client.post("/runs", json={"scenario": scenario, "payment_mode": mode})
+
+
+@pytest.mark.parametrize(
+    ("mode", "address"), [("simulated_upi", "asha@okdemo"), ("real_upi", "success@razorpay")]
+)
+async def test_a_run_plays_in_the_payment_mode_the_visitor_picked(
+    api: Api, real_keys: tuple[str, str], razorpay: FakeRazorpay, mode: str, address: str
+) -> None:
+    async with runner(api, real_keys) as client:
+        started = (await start_in(client, "F1", mode)).json()
+        operator = Operator(api, [], None, razorpay)
+        cards = await play_as_asha(client, started["run_id"], operator, address)
+
+    assert started["payment_mode"] == mode
+    assert started["steps"] == 5  # setup, ask, pay, Asha's approval, read
+    assert cards[-1]["mismatches"] == []
+    paid = next(c for c in cards if c["upi"] and not c["waiting"])
+    assert paid["call"]["response"]["rail"] == ("razorpay" if mode == "real_upi" else "mock")
+
+
+@pytest.mark.parametrize("mode", [None, "simulated_card"])
+async def test_without_a_pick_a_run_plays_in_the_scenarios_first_mode(
+    api: Api, keys: tuple[str, str], mode: str | None
+) -> None:
+    async with runner(api, keys) as client:
+        started = (await start_in(client, "F1", mode)).json()
+
+    assert (started["payment_mode"], started["steps"]) == ("simulated_card", 4)
+
+
+async def test_a_mode_the_scenario_lacks_is_refused_with_its_reason(
+    api: Api, real_keys: tuple[str, str]
+) -> None:
+    async with runner(api, real_keys) as client:
+        refused = await start_in(client, "G1", "real_upi")
+
+    assert (refused.status_code, refused.json()["code"]) == (409, "PAYMENT_MODE_NOT_SUPPORTED")
+    assert refused.json()["detail"] == "Disputes: simulated only."
+
+
+async def test_an_unknown_mode_is_refused(api: Api, keys: tuple[str, str]) -> None:
+    async with runner(api, keys) as client:
+        refused = await start_in(client, "F1", "cash")
+
+    assert refused.status_code == 422
+
+
+async def test_a_real_mode_cant_be_picked_without_razorpay(api: Api, keys: tuple[str, str]) -> None:
+    async with runner(api, keys) as client:
+        refused = await start_in(client, "F1", "real_upi")
+        simulated = await start_in(client, "F1", "simulated_upi")
+
+    assert (refused.status_code, refused.json()["code"]) == (409, "REAL_MODE_OFF")
+    assert simulated.status_code == 201
+
+
+async def test_only_a_run_picked_as_real_counts_towards_the_real_run_limit(
+    api: Api, real_keys: tuple[str, str]
+) -> None:
+    async with runner(api, real_keys, demo_runner_real_runs_per_ip_per_hour=1) as client:
+        picks = ("simulated_upi", "simulated_card", "real_upi", "real_upi")
+        codes = [(await start_in(client, "F1", mode)).status_code for mode in picks]
+
+    assert codes == [201, 201, 201, 429]
+
+
+async def test_a_picked_real_upi_run_takes_only_razorpays_test_addresses(
+    api: Api, real_keys: tuple[str, str], razorpay: FakeRazorpay
+) -> None:
+    async with runner(api, real_keys) as client:
+        run_id = (await start_in(client, "F1", "real_upi")).json()["run_id"]
+        for step in (0, 1, 2):
+            await client.post(f"/runs/{run_id}/next", json={"step": step})
+        typed = {"step": 3, "upi_address": "someone.real@okbank"}
+        refused = await client.post(f"/runs/{run_id}/next", json=typed)
+
+    assert (refused.status_code, refused.json()["code"]) == (422, "TEST_ADDRESS_ONLY")
+    assert b"someone.real" not in b"".join(r.content for r in razorpay.requests)
+
+
+async def test_declining_a_card_story_played_on_upi_ends_it_there(
+    api: Api, keys: tuple[str, str]
+) -> None:
+    async with runner(api, keys) as client:
+        run_id = (await start_in(client, "H1", "simulated_upi")).json()["run_id"]
+        cards = await play_as_asha(client, run_id, Operator(api, []), "failure@mock")
+
+    [note] = cards[-1]["mismatches"]
+    assert cards[-1]["finished"] and "Decision is Voided" in note

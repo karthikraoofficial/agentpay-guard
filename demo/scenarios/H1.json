@@ -3,6 +3,7 @@
   "title": "A refund gives the allowance back",
   "group": "H",
   "playlists": ["payments-pm"],
+  "payment_modes": ["simulated_card", "simulated_upi", "real_upi"],
   "story": "Asha's monthly limit for ShopBot is INR 2,000. A INR 1,250 grocery order is paid, so a second INR 1,250 order is blocked: it would take her over. Part of the first order comes back, and the wallet app refunds INR 500, then the remaining INR 750. Refunded money counts back towards the limit, so the second order is now allowed.",
   "setup": {
     "mandate": {

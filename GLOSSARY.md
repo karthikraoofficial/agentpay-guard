@@ -346,6 +346,10 @@ _Avoid_: Dashboard, admin panel, ops dashboard
 One demo journey as data: a JSON file holding its id (from `docs/demo-journeys.md`), title, group, playlists, plain-English story, setup (Mandate terms, merchant, mock rail card, history), ordered steps with the chat lines said before each, Demo controls used, expected result, scripted model replies and "what to notice". Each step names its actor: an Agent step names a `guard_mcp` tool, a Tenant step an HTTP route, a Payer or reviewer step what the person does. CI runs every Scenario against the in-process app and checks its expected result.
 _Avoid_: Journey script, demo case, Golden case (that is an engine input with its labelled answer)
 
+**Payment mode**:
+How a demo run is paid: simulated card, simulated UPI, real card or real UPI. A Scenario declares the modes it can be played in (`payment_modes`), the first unless the visitor picks another, and each other mode has a one-line reason why not. The mode never changes a Decision (ADR-0036).
+_Avoid_: Payment method, Instrument kind (that is the Rail token's: card or one-time UPI, whichever rail)
+
 **Real card mode**:
 A demo run whose Mandate is on a real card Rail token, registered by the visitor in Razorpay's test Checkout, so its Payment is a real Razorpay test-mode order. A Scenario declares it (`payment_modes`), and it is offered only where the API reaches Razorpay (ADR-0035).
 _Avoid_: Live mode (no real money moves), production mode

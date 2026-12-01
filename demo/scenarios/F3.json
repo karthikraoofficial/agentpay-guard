@@ -3,6 +3,7 @@
   "title": "A network hiccup and a retry",
   "group": "F",
   "playlists": ["payments-pm", "engineering"],
+  "payment_modes": ["simulated_card", "simulated_upi", "real_upi"],
   "story": "ShopBot asks to pay, but the answer is lost on its side, so it sends exactly the same request again, with the same idempotency key. The Guard recognises the retry and returns the original answer: one Payment, and Asha is charged once. Double charges from retries are one of the most common real payment bugs.",
   "setup": {
     "mandate": {

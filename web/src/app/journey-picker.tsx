@@ -1,27 +1,28 @@
 import Link from "next/link";
 
-import { GROUPS, isRealCard, isRealUpi, SCENARIOS, type Scenario } from "@/lib/scenarios";
+import { GROUPS, isRealMode, type PaymentMode, SCENARIOS, type Scenario, whyNot } from "@/lib/scenarios";
 
 // Every journey, grouped A–H. With `onChoose` each is a button (the /demo page); without,
-// each links to /demo?scenario=<id> (the home page). Real journeys are listed only with
-// `realCard` and `realUpi`, i.e. when the Demo runner reports Razorpay (#301, #304).
+// each links to /demo?scenario=<id> (the home page), and journeys that only play on real
+// Razorpay aren't listed. With `mode`, a journey that can't be played in it is greyed out
+// with the reason (#305).
 export function JourneyPicker({
   onChoose,
-  realCard = false,
-  realUpi = false,
+  mode,
 }: {
   onChoose?: (s: Scenario) => void;
-  realCard?: boolean;
-  realUpi?: boolean;
+  mode?: PaymentMode;
 }) {
   if (SCENARIOS.length === 0) return <p>No journeys in this build.</p>;
   const box =
     "block w-full rounded-md border border-neutral-300 p-3 text-left hover:border-neutral-500 dark:border-neutral-700";
+  const greyed =
+    "block w-full cursor-not-allowed rounded-md border border-dashed border-neutral-300 p-3 text-left text-neutral-500 dark:border-neutral-700";
   return (
     <>
       {GROUPS.map((group) => {
         const inGroup = SCENARIOS.filter(
-          (s) => s.group === group.id && (realCard || !isRealCard(s)) && (realUpi || !isRealUpi(s)),
+          (s) => s.group === group.id && (mode !== undefined || !isRealMode(s.payment_modes[0])),
         );
         return (
           <section key={group.id} className="flex flex-col gap-2">
@@ -33,23 +34,29 @@ export function JourneyPicker({
             ) : (
               <ul className="flex flex-col gap-2">
                 {inGroup.map((s) => {
+                  const reason = mode === undefined ? null : whyNot(s, mode);
                   const body = (
                     <>
                       <span className="font-medium">
                         {s.id}. {s.title}
                       </span>
-                      {(isRealCard(s) || isRealUpi(s)) && (
-                        <span className="ml-2 rounded-full border border-violet-600 px-2 py-0.5 text-xs text-violet-700 dark:text-violet-300">
-                          Real Razorpay test mode
-                        </span>
+                      {reason !== null && (
+                        <span className="mt-1 block text-sm text-neutral-600 dark:text-neutral-400">{reason}</span>
                       )}
-                      <span className="mt-1 block text-sm text-neutral-600 dark:text-neutral-400">{s.story}</span>
+                      {reason === null && (
+                        <span className="mt-1 block text-sm text-neutral-600 dark:text-neutral-400">{s.story}</span>
+                      )}
                     </>
                   );
                   return (
                     <li key={s.id}>
                       {onChoose ? (
-                        <button type="button" onClick={() => onChoose(s)} className={box}>
+                        <button
+                          type="button"
+                          disabled={reason !== null}
+                          onClick={() => onChoose(s)}
+                          className={reason === null ? box : greyed}
+                        >
                           {body}
                         </button>
                       ) : (

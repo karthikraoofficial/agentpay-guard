@@ -12,12 +12,24 @@ export const SPEAKER_NAMES: Record<ChatLine["speaker"], string> = {
   dealhunter: "DealHunter",
 };
 
+// How a run is paid (#305): a card or one-time UPI, simulated or on Razorpay's test mode.
+export type PaymentMode = "simulated_card" | "simulated_upi" | "real_card" | "real_upi";
+
+export const MODE_NAMES: Record<PaymentMode, string> = {
+  simulated_card: "Simulated card",
+  simulated_upi: "Simulated UPI",
+  real_card: "Real card (Razorpay test mode)",
+  real_upi: "Real UPI (Razorpay test mode)",
+};
+
+export const PAYMENT_MODES = Object.keys(MODE_NAMES) as PaymentMode[];
+
 export type Scenario = {
   id: string;
   title: string;
   group: string;
   playlists: string[];
-  payment_modes?: ("simulated" | "real_card" | "real_upi")[];
+  payment_modes: PaymentMode[];
   story: string;
   steps: unknown[];
   what_to_notice: string;
@@ -26,13 +38,19 @@ export type Scenario = {
 export const SCENARIOS: Scenario[] = (data as { scenarios: Scenario[] }).scenarios.map((s) => ({
   ...s,
   playlists: s.playlists ?? [],
+  payment_modes: s.payment_modes ?? ["simulated_card"],
 }));
 
-// Plays on a real card through Razorpay test mode: offered only when the API reaches it.
-export const isRealCard = (s: Scenario) => s.payment_modes?.includes("real_card") ?? false;
+const MODE_REASONS = (data as { mode_reasons: Record<string, Partial<Record<PaymentMode, string>>> }).mode_reasons;
 
-// Plays on one-time UPI through Razorpay test mode (#304).
-export const isRealUpi = (s: Scenario) => s.payment_modes?.includes("real_upi") ?? false;
+// Why the Scenario can't be played in a mode, in one line; null if it can.
+export function whyNot(s: Scenario, mode: PaymentMode): string | null {
+  if (s.payment_modes.includes(mode)) return null;
+  return MODE_REASONS[s.id]?.[mode] ?? "Not in this Payment mode.";
+}
+
+// Played through Razorpay's test mode: offered only when the API reaches it.
+export const isRealMode = (mode: PaymentMode) => mode === "real_card" || mode === "real_upi";
 
 // The groups in docs/demo-journeys.md.
 export const GROUPS: { id: string; name: string }[] = [
