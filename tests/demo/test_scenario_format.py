@@ -299,6 +299,10 @@ def test_modes_are_named_once_each(modes: list[str]) -> None:
         ("F10", ["simulated_card"], "UPI"),
         ("F10", ["simulated_card", "simulated_upi"], "UPI"),
         ("F1", ["simulated_card", "real_card"], "real_card"),
+        # Each of these breaks one rule only.
+        ("F12", ["real_upi", "simulated_upi"], "one UPI mode"),
+        ("F12", ["simulated_card"], "one UPI mode"),
+        ("F12", ["simulated_upi"], "goes with simulated_upi"),
     ],
 )
 def test_a_mode_a_journey_cant_play_is_refused(
