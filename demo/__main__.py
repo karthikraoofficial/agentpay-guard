@@ -2,7 +2,8 @@
 
 `--scenario <id>` plays one Scenario from the catalogue (demo/scenarios/), and
 `--playlist <id>` plays a playlist (demo/playlists/) journey by journey, stopping at the
-first that doesn't end as expected. Both go through the step engine the Demo runner uses.
+first that doesn't end as expected. `--mode` picks a Scenario's Payment mode
+(#305). Both go through the step engine the Demo runner uses.
 H8 (Tenant webhooks) needs the Demo runner's receiver, and F11 needs a browser for Razorpay
 Checkout, so the CLI refuses both.
 
@@ -23,6 +24,7 @@ import httpx
 
 from core.settings import Settings, get_settings
 from demo import engine
+from demo.modes import MODES, in_mode, why_not
 from demo.playlist import Playlist, load_playlists
 from demo.scenario import HumanStep, Scenario, catalogue
 
@@ -33,6 +35,7 @@ def main(argv: Sequence[str] | None = None, settings: Settings | None = None) ->
     which = parser.add_mutually_exclusive_group(required=True)
     which.add_argument("--scenario", help="one Scenario from the catalogue, e.g. A1")
     which.add_argument("--playlist", help="a playlist, e.g. pitch")
+    parser.add_argument("--mode", choices=MODES, help="the Payment mode, for --scenario")
     parser.add_argument("--interval", type=float, default=3.0, help="seconds between checks")
     parser.add_argument("--timeout", type=float, default=600.0, help="seconds to wait for a step")
     args = parser.parse_args(argv)
@@ -44,6 +47,10 @@ def main(argv: Sequence[str] | None = None, settings: Settings | None = None) ->
             "and tenant key `python -m api.admin create-tenant` printed for the Demo Tenant.",
             file=sys.stderr,
         )
+        return 2
+
+    if args.mode is not None and args.playlist is not None:
+        print("--mode goes with --scenario: a playlist has its own.", file=sys.stderr)
         return 2
 
     playlist: Playlist | None = None
@@ -62,7 +69,12 @@ def main(argv: Sequence[str] | None = None, settings: Settings | None = None) ->
         if scenario is None:
             print(f"No Scenario {args.scenario}.", file=sys.stderr)
             return 2
-        scenarios = [scenario]
+        mode = args.mode or scenario.mode
+        reason = why_not(scenario, mode)
+        if reason is not None:
+            print(f"Scenario {scenario.id} can't be played in {mode}: {reason}", file=sys.stderr)
+            return 2
+        scenarios = [in_mode(scenario, mode)]
     for scenario in scenarios:
         if engine.needs_webhooks(scenario):
             print(

@@ -940,20 +940,21 @@
     },
     "payment_modes": {
       "default": [
-        "simulated"
+        "simulated_card"
       ],
       "items": {
         "enum": [
-          "simulated",
+          "simulated_card",
+          "simulated_upi",
           "real_card",
           "real_upi"
         ],
         "type": "string"
       },
-      "maxItems": 1,
       "minItems": 1,
       "title": "Payment Modes",
-      "type": "array"
+      "type": "array",
+      "uniqueItems": true
     },
     "playlists": {
       "default": [],

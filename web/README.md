@@ -78,16 +78,20 @@ which become tabs at phone width:
   In F11, the real card journey, the phone opens Razorpay's test Checkout over the page
   (`checkout.razorpay.com`, loaded on that press only). Card details go to Razorpay's own
   frame, and the Guard asks Razorpay whether the card was registered. Violet cards in the
-  chat show the real Razorpay ids. `/demo` lists F11 only when the runner's `GET /status`
-  says `real_card`, and the home page never lists it. In F12 and F13, real one-time UPI,
+  chat show the real Razorpay ids. The home page never lists F11 to F13. In F12 and F13, real one-time UPI,
   the phone takes only Razorpay's test addresses (`success@razorpay`, `failure@razorpay`),
-  and so does the runner. They are listed when the status says `real_upi`.
+  and so does the runner.
 - **Guard inspector:** the latest Decision's Outcome, Reason codes, Policy pack version,
   Pack hash, Decision id and Audit record id. "What to notice" shows at the end.
 
 The visitor can step one turn at a time or press Play. A step that waits on the worker
 (a Payment being taken) is polled until it moves on.
 
+- **Payment mode picker (#305).** The visitor picks card or UPI, and simulated or real
+  Razorpay test mode. The real choice appears only when the runner's `GET /status` says
+  `real_card` or `real_upi`. A journey that can't be played in the picked mode is greyed
+  out with the reason from `../demo/mode-reasons.json`. A run shows its mode beside its
+  title. Playlists play each journey in its own first mode.
 - **The calls are real.** The page calls the Demo runner (ADR-0031) at
   `NEXT_PUBLIC_DEMO_RUNNER_URL`: `POST /runs` to start a run, then
   `POST /runs/{id}/next` for each step. The runner holds the Demo Tenant's keys, so the

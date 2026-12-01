@@ -75,10 +75,12 @@ MockCard = Literal[
 ]
 # The mock rail's one-time UPI test token: the Mandate's Rail token is then `upi_once`.
 ONE_TIME_UPI = "token_mock_upi"
-# How a run's money moves (PRD #298): on the mock rail, a card registered in Razorpay's test
-# Checkout (#301), or one-time UPI on Razorpay (#304). A `real_card` run begins with the
-# visitor paying in Checkout; in a `real_upi` one Asha's UPI address goes to Razorpay.
-PaymentMode = Literal["simulated", "real_card", "real_upi"]
+# How a run's money moves (PRD #298): a card or one-time UPI, on the mock rail or at
+# Razorpay (test mode). A `real_card` run begins with the visitor paying in Razorpay's
+# Checkout (#301); in a `real_upi` one Asha's UPI address goes to Razorpay (#304).
+PaymentMode = Literal["simulated_card", "simulated_upi", "real_card", "real_upi"]
+UPI_MODES: frozenset[PaymentMode] = frozenset({"simulated_upi", "real_upi"})
+REAL_MODES: frozenset[PaymentMode] = frozenset({"real_card", "real_upi"})
 Playlist = Literal["pitch", "payments-pm", "risk-compliance", "engineering", "disputes"]
 
 
@@ -364,8 +366,12 @@ class Scenario(_Model):
     title: Text
     group: Literal["A", "B", "C", "D", "E", "F", "G", "H"]
     playlists: list[Playlist] = []
-    # The Payment mode it plays in. One each, until the picker (#305) lets a visitor choose.
-    payment_modes: list[PaymentMode] = Field(default=["simulated"], min_length=1, max_length=1)
+    # The Payment modes it can be played in, the first unless the visitor picks another
+    # (`demo.modes.in_mode`). A file with no UPI steps of its own can list a UPI mode: Asha's
+    # approval is then added after each Payment.
+    payment_modes: list[PaymentMode] = Field(
+        default=["simulated_card"], min_length=1, json_schema_extra={"uniqueItems": True}
+    )
     story: Text
     setup: Setup
     steps: list[Step] = Field(min_length=1)
@@ -375,19 +381,42 @@ class Scenario(_Model):
     what_to_notice: Text
 
     @property
+    def mode(self) -> PaymentMode:
+        """The Payment mode it plays in, as it stands."""
+        return self.payment_modes[0]
+
+    @property
     def real_card(self) -> bool:
         """Whether it plays on a real card, so only where the API reaches Razorpay."""
-        return "real_card" in self.payment_modes
+        return self.mode == "real_card"
 
     @property
     def real(self) -> bool:
         """Whether its money moves at Razorpay (test mode), not on the simulated rail."""
-        return self.real_card or self.real_upi
+        return self.mode in REAL_MODES
 
     @property
     def real_upi(self) -> bool:
         """Whether it plays on one-time UPI at Razorpay, so only where the API reaches it."""
-        return "real_upi" in self.payment_modes
+        return self.mode == "real_upi"
+
+    @property
+    def pays(self) -> bool:
+        return any(isinstance(s, AgentStep) and s.tool == "create_payment" for s in self.steps)
+
+    @property
+    def disputes(self) -> bool:
+        return any(isinstance(s, TenantStep) and "/disputes" in s.route for s in self.steps)
+
+    @property
+    def about_upi(self) -> bool:
+        """Whether its own steps have Asha answer on UPI."""
+        return any(isinstance(s, HumanStep) and s.action in UPI_ACTIONS for s in self.steps)
+
+    @property
+    def scripted_card(self) -> bool:
+        """Whether it needs a pretend-bank behaviour other than paying by card or UPI."""
+        return self.setup.card not in (Setup.model_fields["card"].default, ONE_TIME_UPI)
 
     def upi_address(self, step: HumanStep) -> str:
         """The test address that answers a one-time UPI Payer step as its action says."""
@@ -396,14 +425,32 @@ class Scenario(_Model):
         return REAL_UPI_APPROVES if self.real_upi else UPI_APPROVES
 
     @model_validator(mode="after")
-    def _real_runs_are_plain(self) -> Self:
+    def _modes_are_playable(self) -> Self:
         """Demo controls act on the mock rail only (ADR-0033), and history would book a
-        real order for each earlier payment. Its Rail token is Razorpay's, never a mock card."""
+        real order for each earlier payment. A real run's Rail token is Razorpay's, never a
+        mock card."""
+        modes = set(self.payment_modes)
+        if len(modes) != len(self.payment_modes):
+            raise ValueError("payment_modes names a mode twice")
         mock_card = self.setup.card != Setup.model_fields["card"].default
-        if self.real and (self.demo_controls or self.setup.history or mock_card):
+        if modes & REAL_MODES and (self.demo_controls or self.setup.history or mock_card):
             raise ValueError(
                 "a real_card or real_upi Scenario can't have demo_controls, history or a mock card"
             )
+        if modes & (UPI_MODES | REAL_MODES) and self.disputes:
+            raise ValueError("a Dispute is played on a simulated card only")
+        if "real_card" in modes and len(modes) > 1:
+            raise ValueError("a real_card journey is about the real card, so it has no other mode")
+        if self.about_upi and (len(modes) > 1 or not modes <= UPI_MODES):
+            raise ValueError("a journey with UPI steps of its own has one UPI mode")
+        on_mock_upi = self.setup.card == ONE_TIME_UPI
+        if on_mock_upi != (self.about_upi and self.mode == "simulated_upi"):
+            raise ValueError(f"the card {ONE_TIME_UPI} goes with simulated_upi and UPI steps")
+        if not self.about_upi and modes & UPI_MODES:
+            if not self.pays:
+                raise ValueError("a Scenario with no Payment can't list a UPI mode")
+            if self.demo_controls or self.scripted_card:
+                raise ValueError("a UPI mode can't have demo_controls or a mock card")
         return self
 
     @model_validator(mode="after")
@@ -478,16 +525,16 @@ def schema_text() -> str:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m demo.scenario")
-    parser.add_argument(
-        "--write-schema", action="store_true", help=f"rewrite {SCHEMA.name} and the playlist one"
-    )
+    parser.add_argument("--write-schema", action="store_true", help="rewrite the generated files")
     args = parser.parse_args(argv)
     if args.write_schema:
+        from demo.modes import MODE_REASONS, mode_reasons_text
         from demo.playlist import PLAYLIST_SCHEMA, playlist_schema_text
 
         SCHEMA.write_text(schema_text(), encoding="utf-8", newline="\n")
         PLAYLIST_SCHEMA.write_text(playlist_schema_text(), encoding="utf-8", newline="\n")
-        print(f"Wrote {SCHEMA} and {PLAYLIST_SCHEMA}")
+        MODE_REASONS.write_text(mode_reasons_text(), encoding="utf-8", newline="\n")
+        print(f"Wrote {SCHEMA}, {PLAYLIST_SCHEMA} and {MODE_REASONS}")
         return 0
     for scenario_id in catalogue():
         print(scenario_id)

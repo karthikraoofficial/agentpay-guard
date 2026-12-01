@@ -6,9 +6,10 @@ journey; these prove the CLI around them."""
 import pytest
 
 from demo import engine
-from demo.__main__ import main, run_playlist
+from demo.__main__ import main, run_playlist, run_scenario
+from demo.modes import in_mode
 from demo.playlist import Playlist, load_playlists
-from demo.scenario import catalogue
+from demo.scenario import Scenario, catalogue
 from tests.api.conftest import Api
 from tests.conftest import make_settings
 from tests.demo.conftest import clients
@@ -117,3 +118,57 @@ def test_the_cli_refuses_to_start_without_the_demo_keys(capsys: pytest.CaptureFi
 
     assert code == 2
     assert "AGENTPAY_DEMO_AGENT_KEY" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("argv", "says"),
+    [
+        (["--scenario", "G1", "--mode", "real_upi"], "Disputes: simulated only."),
+        (["--scenario", "F1", "--mode", "real_card"], "see F11"),
+        (["--playlist", "pitch", "--mode", "simulated_upi"], "--mode goes with --scenario"),
+    ],
+)
+def test_the_cli_refuses_a_mode_it_cant_play(
+    argv: list[str], says: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings = make_settings(**KEYS)
+
+    code = main(["--base-url", "http://api.test", *argv], settings)
+
+    assert code == 2
+    assert says in capsys.readouterr().err
+
+
+def test_the_cli_plays_the_scenario_in_the_mode_asked_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    played: list[Scenario] = []
+
+    async def record(scenario: Scenario, **_: object) -> int:
+        played.append(scenario)
+        return 0
+
+    monkeypatch.setattr("demo.__main__.run_scenario", record)
+    settings = make_settings(**KEYS)
+    base = ["--base-url", "http://api.test", "--scenario", "F1"]
+
+    assert main([*base, "--mode", "simulated_upi"], settings) == 0
+    assert main(base, settings) == 0
+
+    assert [s.mode for s in played] == ["simulated_upi", "simulated_card"]
+
+
+@pytest.mark.anyio
+async def test_the_cli_answers_the_added_upi_step(api: Api, keys: tuple[str, str]) -> None:
+    out: list[str] = []
+    async with clients(api, keys) as (agent, tenant):
+        code = await run_scenario(
+            in_mode(catalogue()["F1"], "simulated_upi"),
+            agent=agent,
+            tenant=tenant,
+            say=out.append,
+            wait=Operator(api, out).wait,
+            now=api.clock.now,
+            patience=20,
+        )
+
+    assert code == 0, out
+    assert "Asha answers on UPI with the test address asha@okdemo" in "\n".join(out)

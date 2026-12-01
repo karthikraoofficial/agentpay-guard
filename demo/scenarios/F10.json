@@ -3,6 +3,7 @@
   "title": "Asha pays by UPI and approves on her phone",
   "group": "F",
   "playlists": [],
+  "payment_modes": ["simulated_upi"],
   "story": "Asha pays by one-time UPI instead of a card. ShopBot is allowed to buy her INR 1,250 grocery order, but on UPI nobody can take money without her: the Payment waits until she approves it on her phone. She types her UPI address, approves, and the payment is taken. Then part of the order comes back and the wallet app refunds INR 500, through the same Refund API a card uses.",
   "setup": {
     "mandate": {

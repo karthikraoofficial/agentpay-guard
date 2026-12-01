@@ -3,6 +3,7 @@
   "title": "A shop Asha has never paid before",
   "group": "C",
   "playlists": ["payments-pm"],
+  "payment_modes": ["simulated_card", "simulated_upi", "real_upi"],
   "story": "ShopBot finds a cheaper grocer, GreenBasket, that Asha has never used, for a INR 2,500 order. The cart matches what she asked for, but the Guard steps up with MERCHANT_NEW. Fake and look-alike shops are a common scam, so a quick confirmation the first time is cheap insurance. Asha approves, and ShopBot pays.",
   "setup": {
     "mandate": {

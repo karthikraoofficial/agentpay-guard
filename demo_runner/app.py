@@ -56,7 +56,8 @@ from demo.engine import (
     WrongStep,
     needs_webhooks,
 )
-from demo.scenario import Scenario, catalogue
+from demo.modes import in_mode, why_not
+from demo.scenario import PaymentMode, Scenario, catalogue
 from demo.webhook_inbox import BadSignature, WebhookInbox
 
 log = logging.getLogger(__name__)
@@ -75,6 +76,8 @@ _WEBHOOK_MAX_BYTES = 64 * 1024
 
 class StartBody(BaseModel):
     scenario: str = Field(min_length=1, max_length=8)
+    # How the visitor wants it paid (#305); the Scenario's first mode if not said.
+    payment_mode: PaymentMode | None = None
 
 
 class NextBody(BaseModel):
@@ -89,6 +92,7 @@ class NextBody(BaseModel):
 class Started(BaseModel):
     run_id: str
     scenario: str
+    payment_mode: PaymentMode
     steps: int
 
 
@@ -213,6 +217,11 @@ def create_app(
         scenario = known.get(body.scenario)
         if scenario is None:
             return _problem(404, "SCENARIO_NOT_FOUND", f"No Scenario {body.scenario}.")
+        mode = body.payment_mode or scenario.mode
+        reason = why_not(scenario, mode)
+        if reason is not None:
+            return _problem(409, "PAYMENT_MODE_NOT_SUPPORTED", reason)
+        scenario = in_mode(scenario, mode)
         if needs_webhooks(scenario) and inbox is None:
             return _problem(409, "WEBHOOKS_OFF", "This demo has no Tenant webhook receiver set up.")
         offered = await status() if scenario.real else DemoStatus()
@@ -241,8 +250,8 @@ def create_app(
         run_id = secrets.token_urlsafe(24)
         run = Run(scenario, agent=agent, tenant=tenant, now=now, inbox=inbox)
         runs[run_id] = _Live(run, at)
-        log.info("run=%s scenario=%s started", run_id[:8], scenario.id)
-        return Started(run_id=run_id, scenario=scenario.id, steps=run.total)
+        log.info("run=%s scenario=%s mode=%s started", run_id[:8], scenario.id, mode)
+        return Started(run_id=run_id, scenario=scenario.id, payment_mode=mode, steps=run.total)
 
     @app.post("/runs/{run_id}/next", response_model=Card)
     async def next_step(run_id: str, body: NextBody) -> Card | JSONResponse:

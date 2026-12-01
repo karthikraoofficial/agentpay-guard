@@ -3,6 +3,7 @@
   "title": "Asha taps Approve twice",
   "group": "E",
   "playlists": [],
+  "payment_modes": ["simulated_card", "simulated_upi", "real_upi"],
   "story": "On a slow connection Asha taps Approve, nothing seems to happen, and she taps again. Exactly one approval is recorded: no double approvals, no confusion in the records.",
   "setup": {
     "mandate": {

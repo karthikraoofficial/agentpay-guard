@@ -3,6 +3,7 @@
   "title": "Paid and taken",
   "group": "F",
   "playlists": [],
+  "payment_modes": ["simulated_card", "simulated_upi", "real_upi"],
   "story": "Asha asks for her usual milk and bread. The Guard allows it, and ShopBot pays. The Payment is scheduled first, and shortly after it is captured: the money is taken. A Decision and a Payment are separate things, and the Guard tracks both.",
   "setup": {
     "mandate": {
@@ -44,5 +45,5 @@
     "reason_codes": [],
     "payment_status": "captured"
   },
-  "what_to_notice": "Watch the Payment's status: create_payment answers scheduled, and get_payment later answers captured, once the pretend bank settles the debit. The allow is a Decision with its own Audit record; the Payment is a second record that points at it, and it can only be made once per Decision."
+  "what_to_notice": "Watch the Payment's status: create_payment answers scheduled, and get_payment later answers captured, once the bank settles it. The allow is a Decision with its own Audit record; the Payment is a second record that points at it, and it can only be made once per Decision."
 }

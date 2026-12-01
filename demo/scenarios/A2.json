@@ -5,6 +5,7 @@
   "playlists": [
     "payments-pm"
   ],
+  "payment_modes": ["simulated_card", "simulated_upi"],
   "story": "Asha asks ShopBot for this week's groceries for a family of four. The cart is INR 3,200 of groceries at FreshMart, where she has shopped before, and the cart check says it matches. The Guard allows it, and ShopBot pays.",
   "setup": {
     "mandate": {
