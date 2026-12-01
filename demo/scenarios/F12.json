@@ -66,5 +66,5 @@
     "payment_status": "captured",
     "refund_status": "processed"
   },
-  "what_to_notice": "The payment id (pay_...) and the refund id (rfnd_...) are real Razorpay test-mode objects. The Guard decided exactly as it does on the simulated rail: how the money moves never changes policy. Razorpay gets the UPI address for the one request and the Guard keeps only its masked form (su•••@razorpay). Nothing is marked captured or refunded until Razorpay says so, in a signed webhook or when the Guard asks it (Reconciliation). The refund takes about half a minute."
+  "what_to_notice": "The payment id (pay_...) and the refund id (rfnd_...) are real Razorpay test-mode objects. The Guard decided exactly as it does on the simulated rail: how the money moves never changes policy. Razorpay gets the UPI address for the one request and the Guard keeps only its masked form (su•••@razorpay). Nothing is marked captured or refunded until Razorpay says so, in a signed webhook or when the Guard asks it (Reconciliation). The refund usually takes about a minute: if no webhook comes, the Guard asks."
 }

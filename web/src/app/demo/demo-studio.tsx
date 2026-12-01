@@ -1065,7 +1065,7 @@ function RealUpi({ response }: { response: Json }) {
         Status {String(response.status)}
         {typeof response.failure_code === "string" && ` (${response.failure_code})`}.
         {response.status === "scheduled" && " Razorpay tells the Guard how it ends."}
-        {response.status === "pending" && " Razorpay tells the Guard when it is done, in about half a minute."}
+        {response.status === "pending" && " Razorpay tells the Guard when it is done, or the Guard asks it, usually within about a minute."}
       </p>
     </div>
   );

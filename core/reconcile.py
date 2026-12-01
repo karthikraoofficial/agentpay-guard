@@ -13,6 +13,10 @@ lookup fault, retried. A Payment in its Pre-debit notice period is left alone.
 Pending Refunds are swept the same way (#209), by Refund id. One the rail has no refund
 for and never answered for never reached it: it is failed, so the Tenant can try again,
 and no money moved. One the rail answered for but can't find is a lookup fault, retried.
+
+The Demo Tenant's Refunds on a real rail are also asked about much sooner (#337): the rail's
+refund webhook can be minutes late, and a visitor is watching. Only a Refund the rail has
+answered for is, so this can settle one but never fail one for being missing.
 """
 
 import logging
@@ -71,11 +75,13 @@ def sweep(
     older_than: timedelta,
     on_rail: RailName | None = None,
     demo_tenant: TenantId | None = None,
+    demo_refunds_after: timedelta | None = None,
 ) -> SweepResult:
     """Reconcile the Payments and Refunds on `on_rail` (every rail if None) with `rail`,
     which must be the rail they are on (ADR-0033). `demo_tenant` is
     `AGENTPAY_DEMO_CONTROLS_TENANT_ID`: its debited mock Payments that a settle-now Demo
-    control names are settled now, however young (#287, ADR-0032)."""
+    control names are settled now, however young (#287, ADR-0032). Its real-rail Refunds
+    older than `demo_refunds_after`, if given, are asked about too (#337)."""
     now = decision_time(clock.now())
     # Never sooner than the rail can see a new charge, or it would fail one it just made.
     due = store.scheduled_payments(now - max(older_than, rail.lookup_lag), now, on_rail)
@@ -115,6 +121,10 @@ def sweep(
             )
     created_before = now - max(older_than, rail.lookup_lag)
     refunds = _sweep_refunds(store, rail, created_before, now, on_rail)
+    if demo_tenant is not None and demo_refunds_after is not None:
+        refunds += _ask_demo_refunds(
+            store, rail, created_before, now - demo_refunds_after, now, on_rail, demo_tenant
+        )
     return SweepResult(
         checked=len(due) + refunds.checked,
         errors=errors + refunds.errors,
@@ -164,3 +174,42 @@ def _sweep_refunds(
                 exc_info=True,
             )
     return SweepResult(checked=len(due), errors=errors)
+
+
+def _ask_demo_refunds(
+    store: SweepStore,
+    rail: PaymentRail,
+    swept_before: datetime,
+    created_before: datetime,
+    now: datetime,
+    on_rail: RailName | None,
+    demo_tenant: TenantId,
+) -> SweepResult:
+    """Settle the Demo Tenant's real-rail Refunds that `_sweep_refunds` is too patient for,
+    if the rail has settled them. Still pending, or not found, is no news: try again."""
+    swept = set(store.pending_refunds(swept_before, on_rail))
+    checked = errors = 0
+    for tenant_id, payment_id, refund_id in store.pending_refunds(created_before, on_rail):
+        if tenant_id != demo_tenant or (tenant_id, payment_id, refund_id) in swept:
+            continue
+        try:
+            with store.transaction(tenant_id) as tx:
+                payment, refund = tx.get_payment(payment_id), tx.lock_refund(refund_id)
+            if payment is None or refund is None:
+                raise LookupError(f"Refund {refund_id} of Payment {payment_id} is missing")
+            if payment.rail == "mock" or refund.rail_refund_id is None:
+                continue
+            checked += 1
+            answer = rail.get_refund(tenant_id, payment_id, payment.rail_payment_id, refund_id)
+            with store.transaction(tenant_id) as tx:
+                record_refund(tx, refund_id, answer, now)
+        except Exception as exc:  # one Refund's trouble never stops the sweep
+            errors += 1
+            log.warning(
+                "asking early about Refund %s for Tenant %s failed: %s",
+                refund_id,
+                tenant_id,
+                type(exc).__name__,
+                exc_info=True,
+            )
+    return SweepResult(checked=checked, errors=errors)
