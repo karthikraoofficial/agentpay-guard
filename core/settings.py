@@ -263,7 +263,8 @@ class DemoRunnerSettings(BaseSettings):
     demo_runner_real_runs_per_hour: int = Field(default=20, ge=1)
     # How long a run is kept after it starts. A restart ends every run in progress.
     demo_runner_run_ttl_seconds: int = Field(default=1800, gt=0, le=6 * 3600)
-    demo_runner_http_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
+    # Longer than the three Razorpay calls (10 s each) a refund takes the API (#339).
+    demo_runner_http_timeout_seconds: float = Field(default=45.0, gt=0, le=60)
     # The signing secret of the Demo Tenant's Tenant webhook endpoint, which the provision
     # wizard points at this runner's `/webhooks` (#286). The runner checks each delivery
     # with it, so a run can show the webhooks it was sent (H8). Unset: no receiver, and

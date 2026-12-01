@@ -119,7 +119,7 @@ def main(argv: Sequence[str] | None = None, settings: Settings | None = None) ->
 
 def _client(base_url: str, key: str) -> httpx.AsyncClient:
     return httpx.AsyncClient(
-        base_url=base_url, headers={"Authorization": f"Bearer {key}"}, timeout=30.0
+        base_url=base_url, headers={"Authorization": f"Bearer {key}"}, timeout=45.0
     )
 
 

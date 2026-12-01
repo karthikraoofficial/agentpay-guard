@@ -46,6 +46,7 @@ The rail (Razorpay, or the mock rail on the hosted demo) is down, slow, rate-lim
   - **The rail answers:** the answer is applied as its webhook would be.
   - **The rail has no record and never answered for it:** the Payment is failed with `RAIL_CHARGE_MISSING` and its Decision Voided, never charged late (ADR-0016). A Refund is failed with `RAIL_REFUND_MISSING`, so no money moved and the Tenant can ask again.
   - **The rail answered once but can't find it now:** that's treated as a lookup fault and retried, never failed.
+  - **Razorpay doesn't list a Refund, but its payment's `amount_refunded` says more was refunded than the list shows:** the Refund stays pending and every sweep counts an error (#339). The worker log names the payment and the Refund (`may have been made`). Check the payment in Razorpay's Dashboard and raise it with Razorpay. Don't refund it again, and don't edit the stored Refund: it settles by itself once Razorpay's list or webhook agrees.
   - **The rail errors:** that's logged and retried next interval.
 - **Rail webhooks are retried by Razorpay.** Each is acted on at most once, so a burst after an outage settles each Payment once.
 - **The circuit breaker fails fast (ADR-0025).**

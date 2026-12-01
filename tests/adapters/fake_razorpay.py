@@ -13,6 +13,9 @@ returned when probed:
 - Refunds (#210): `POST /payments/{id}/refund` on a captured payment makes a refund,
   `GET /payments/{id}/refunds` lists them. A refund of an uncaptured payment, or beyond
   what is left of it, is a 400 `BAD_REQUEST_ERROR`.
+- A refund list holds the newest 10 unless `count` asks for more. A payment's
+  `amount_refunded` counts a refund even once the list has lost it (`lose_refunds`), as
+  Razorpay's did on 2026-12-01 (#339).
 - `GET /payments/{id}` is never behind, unlike the receipt search (#333, probed 2026-11-30).
 - One-time UPI (#303, probed 2026-11-29): `POST /payments/create/upi` answers only the
   payment's id, whatever the address. A `failure@` payment then fails `BAD_REQUEST_ERROR`;
@@ -138,7 +141,9 @@ class FakeRazorpay:
         if request.method == "POST" and len(parts) == 3 and parts[2] == "refund":
             return self._refund(parts[1], json.loads(request.content))
         if request.method == "GET" and len(parts) == 3 and parts[2] == "refunds":
-            return _collection(self.refunds.get(parts[1], []))
+            listed = self.refunds.get(parts[1], [])
+            newest = sorted(listed, key=lambda r: -listed.index(r))
+            return _collection(newest[: int(request.url.params.get("count", "10"))])
         if request.method == "GET" and len(parts) == 3 and parts[2] == "payments":
             return _collection(self.payments.get(parts[1], []))
         if request.method == "GET" and len(parts) == 2 and parts[0] == "payments":
@@ -252,6 +257,11 @@ class FakeRazorpay:
             raise httpx.ReadTimeout("fake timeout after the collect")
         return httpx.Response(200, json={"razorpay_payment_id": payment["id"]})
 
+    def lose_refunds(self) -> dict[str, list[dict[str, Any]]]:
+        """Razorpay stops listing every refund, though the payments still count them."""
+        lost, self.refunds = self.refunds, {}
+        return lost
+
     def _refund(self, payment_id: str, body: dict[str, Any]) -> httpx.Response:
         payment = next(
             (p for items in self.payments.values() for p in items if p["id"] == payment_id), None
@@ -279,6 +289,7 @@ class FakeRazorpay:
             "created_at": self.now,
         }
         made.append(refund)
+        payment["amount_refunded"] += body["amount"]
         if self.refund_times_out_after_creating:
             self.refund_times_out_after_creating = False
             raise httpx.ReadTimeout("fake timeout after creating the refund")
@@ -293,6 +304,7 @@ class FakeRazorpay:
             "currency": order["currency"],
             "status": "created",
             "order_id": order["id"],
+            "amount_refunded": 0,
             "error_code": None,
             "notes": notes,
             "created_at": self.now + len(items),

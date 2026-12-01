@@ -178,17 +178,23 @@ def test_one_razorpay_never_answered_for_is_not_failed_early(
     assert (status(upi, payment), asks(fake)) == ("pending", 0)
 
 
-def test_an_early_ask_that_finds_nothing_leaves_it_pending_without_an_error(
-    upi: Webhooks, rail: RazorpayRail, fake: FakeRazorpay
+@pytest.mark.parametrize(("unaccounted", "errors"), [(False, 0), (True, 1)])
+def test_an_early_ask_that_finds_nothing_leaves_it_pending(
+    upi: Webhooks, rail: RazorpayRail, fake: FakeRazorpay, unaccounted: bool, errors: int
 ) -> None:
+    """An error only when Razorpay's payment says it was refunded all the same (#339)."""
     payment, _ = pending_refund(upi, fake)
-    fake.refunds.clear()
+    fake.lose_refunds()
+    if not unaccounted:
+        for items in fake.payments.values():
+            for paid in items:
+                paid["amount_refunded"] = 0
     upi.api.clock.advance(JUST_PAST)
 
     result = soon(upi, rail, upi.tenant_id())
 
     assert (status(upi, payment), asks(fake)) == ("pending", 1)
-    assert result.errors == 0
+    assert result.errors == errors
 
 
 def test_an_early_ask_razorpay_does_not_answer_is_an_error_and_is_tried_again(
@@ -311,3 +317,63 @@ def test_the_worker_asks_at_the_age_its_settings_name(
     asyncio.run(_one_pass(upi, rail, settings))
 
     assert status(upi, payment) == ends
+
+
+# --- A refund Razorpay stops listing, as on 2026-12-01 (#339) ----------------------------
+
+
+def lost_refund(upi: Webhooks, fake: FakeRazorpay) -> tuple[dict[str, Any], dict[str, Any], Any]:
+    """Razorpay made the refund, but we never heard, and its list no longer holds it."""
+    payment, refund = pending_refund(upi, fake)
+    forget_rail_answer(upi, refund)
+    return payment, refund, fake.lose_refunds()
+
+
+@pytest.mark.parametrize("days", [0, 2])
+def test_one_the_payment_says_was_refunded_is_never_failed_as_missing(
+    upi: Webhooks, rail: RazorpayRail, fake: FakeRazorpay, days: int
+) -> None:
+    payment, _, _ = lost_refund(upi, fake)
+    upi.api.clock.advance(AGE + SOON + timedelta(days=days))
+
+    result = soon(upi, rail, None)
+
+    assert status(upi, payment) == "pending"
+    assert result.errors >= 1  # other tests' Refunds share the store
+    manage = upi.api.new_key(upi.tenant_id(), {"manage"})
+    path = f"/v1/payments/{payment['payment_id']}/refunds"
+    again = upi.api.post(path, manage, {"amount": payment["amount"]})
+    assert (again.status_code, again.json()["code"]) == (409, "REFUND_EXCEEDS_CAPTURED")
+
+
+@pytest.mark.parametrize("by", ["webhook", "list"])
+def test_it_settles_when_razorpay_shows_it_again(
+    upi: Webhooks, rail: RazorpayRail, fake: FakeRazorpay, by: str
+) -> None:
+    payment, refund, lost = lost_refund(upi, fake)
+    upi.api.clock.advance(AGE + SOON)
+    soon(upi, rail, None)
+
+    if by == "webhook":
+        upi.deliver(refund_event(upi, refund, "refund.processed"), "evt_refund")  # type: ignore[arg-type]
+    else:
+        fake.refunds = lost
+        processed(fake)
+        soon(upi, rail, None)
+
+    assert status(upi, payment) == "processed"
+
+
+def test_one_razorpay_never_made_is_still_failed_as_missing(
+    upi: Webhooks, rail: RazorpayRail, fake: FakeRazorpay
+) -> None:
+    payment, _, _ = lost_refund(upi, fake)
+    for items in fake.payments.values():
+        for paid in items:
+            paid["amount_refunded"] = 0
+    upi.api.clock.advance(AGE + SOON)
+
+    soon(upi, rail, None)
+
+    [shown] = upi.payment(payment["payment_id"]).json()["refunds"]
+    assert (shown["status"], shown["failure_code"]) == ("failed", "RAIL_REFUND_MISSING")
