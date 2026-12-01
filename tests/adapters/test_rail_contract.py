@@ -73,6 +73,10 @@ def _mock() -> RailHarness:
     )
 
 
+def _send() -> None:
+    """Nothing stops a debit in these tests."""
+
+
 def _mock_notice() -> RailHarness:
     clock = MovableClock(datetime(2026, 10, 31, 6, 0, tzinfo=UTC))
     notice = timedelta(seconds=NOTICE_SECONDS)
@@ -81,7 +85,7 @@ def _mock_notice() -> RailHarness:
     def settle(tenant_id: TenantId, payment_id: PaymentId) -> None:
         clock.advance(notice)
         token = rail.token_that_captures()  # the token is only read when scheduling
-        rail.debit(tenant_id, token, AMOUNT, payment_id, IdempotencyKey("settle"))
+        rail.debit(tenant_id, token, AMOUNT, payment_id, IdempotencyKey("settle"), _send)
         rail.settle(tenant_id, payment_id)
 
     return RailHarness(
@@ -120,7 +124,7 @@ def _razorpay_fake() -> RailHarness:
         order = next(o for o in fake.orders if o["receipt"] == payment_id)
         token = captures.model_copy(update={"token_ref": order["notification"]["token_id"]})
         end_notice()
-        rail.debit(tenant_id, token, AMOUNT, payment_id, IdempotencyKey("settle"))
+        rail.debit(tenant_id, token, AMOUNT, payment_id, IdempotencyKey("settle"), _send)
         if order["notification"]["token_id"] == fails.token_ref:
             fake.settle(payment_id, "failed", "BAD_REQUEST_ERROR")
         else:
@@ -298,7 +302,9 @@ def test_another_tenant_cannot_see_the_charge(harness: RailHarness) -> None:
 
 
 def _debit(h: RailHarness, payment_id: PaymentId) -> RailCharge | None:
-    return h.rail.debit(TENANT, h.captures, AMOUNT, payment_id, IdempotencyKey(f"d_{payment_id}"))
+    return h.rail.debit(
+        TENANT, h.captures, AMOUNT, payment_id, IdempotencyKey(f"d_{payment_id}"), _send
+    )
 
 
 def test_a_debit_before_the_notice_period_ends_is_not_yet(harness: RailHarness) -> None:
@@ -334,6 +340,31 @@ def test_once_the_notice_period_ends_the_debit_is_made_once(harness: RailHarness
     assert harness.rail.get_charge(TENANT, payment_id) == first
 
 
+def test_a_debit_stopped_just_before_it_is_sent_is_never_made(harness: RailHarness) -> None:
+    if harness.end_notice is None:
+        pytest.skip("nothing is debited after a notice here")
+    payment_id = harness.payment_id("pmt_stopped")
+    _schedule(harness, payment_id)
+    harness.end_notice()
+    key, calls = IdempotencyKey(f"d_{payment_id}"), []
+
+    def stop() -> None:
+        calls.append(True)
+        raise KeyError("stopped")
+
+    with pytest.raises(KeyError, match="stopped"):
+        harness.rail.debit(TENANT, harness.captures, AMOUNT, payment_id, key, stop)
+
+    assert calls == [True]
+    charge = harness.rail.get_charge(TENANT, payment_id)
+    assert charge is not None
+    assert (charge.status, charge.rail_payment_id) == ("scheduled", None)
+    debited = _debit(harness, payment_id)
+    assert debited is not None and debited.rail_payment_id
+    again = harness.rail.debit(TENANT, harness.captures, AMOUNT, payment_id, key, stop)
+    assert again is not None and calls == [True]  # made already: nothing is about to be sent
+
+
 def test_a_failed_notice_fails_the_charge_and_no_debit_is_made(harness: RailHarness) -> None:
     if harness.notice_fails is None:
         pytest.skip("this rail has no Pre-debit notice, or can't be made to fail one")
@@ -343,7 +374,7 @@ def test_a_failed_notice_fails_the_charge_and_no_debit_is_made(harness: RailHarn
         harness.end_notice()
 
     debited = harness.rail.debit(
-        TENANT, harness.notice_fails, AMOUNT, payment_id, IdempotencyKey(f"d_{payment_id}")
+        TENANT, harness.notice_fails, AMOUNT, payment_id, IdempotencyKey(f"d_{payment_id}"), _send
     )
     looked_up = harness.rail.get_charge(TENANT, payment_id)
 

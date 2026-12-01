@@ -17,7 +17,7 @@ We considered a general `POST /v1/card-registrations` for every Tenant. A real p
 - **Every visitor's card belongs to one Razorpay customer,** the demo's Asha. Test cards only.
 - **A retry after a lost answer finds the order by its receipt.** Inside the search's lag it can make a second order, which nobody pays.
 - **A scheduled Payment from a demo run is kept for about 36 h,** then failed and Voided by the worker.
-- **The card debit on Razorpay stays unproven.** Retrying or failing a debit that got a 5xx is left to its own ticket.
+- **The card debit on Razorpay stays unproven.** Retrying or failing a debit that got a 5xx is left to its own ticket. _(Updated: #331)_ It is neither retried nor failed on a guess (ADR-0017).
 
 ## Amendment: real UPI mode (#304)
 

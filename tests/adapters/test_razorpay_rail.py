@@ -248,7 +248,12 @@ def test_an_order_for_another_amount_is_never_taken_as_the_payments_charge(
 
 def _debit(rail: RazorpayRail, payment_id: str, token: RailToken = TOKEN):  # type: ignore[no-untyped-def]
     return rail.debit(
-        TENANT, token, AMOUNT, PaymentId(payment_id), IdempotencyKey(f"debit_{payment_id}")
+        TENANT,
+        token,
+        AMOUNT,
+        PaymentId(payment_id),
+        IdempotencyKey(f"debit_{payment_id}"),
+        lambda: None,
     )
 
 

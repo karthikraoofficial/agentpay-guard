@@ -32,14 +32,22 @@ from typing import Any
 import httpx
 from pydantic import SecretStr
 
-from adapters.razorpay.api import RazorpayApi, RazorpayRefused
+from adapters.razorpay.api import RazorpayApi, RazorpayNotReached, RazorpayRefused
 from adapters.razorpay.webhooks import PAYMENT_ID_NOTE, REFUND_ID_NOTE, TENANT_NOTE
 from core.domain.money import Money
 from core.domain.parties import TenantId
 from core.domain.payments import PaymentId
 from core.domain.rails import RAIL_NOTICE_FAILED, RailToken
 from core.domain.refunds import RefundId, RefundStatus
-from core.ports import IdempotencyKey, PaymentRail, RailCharge, RailRefund, RailUnavailable
+from core.ports import (
+    BeforeSend,
+    DebitNotMade,
+    IdempotencyKey,
+    PaymentRail,
+    RailCharge,
+    RailRefund,
+    RailUnavailable,
+)
 from core.settings import Settings
 
 log = logging.getLogger(__name__)
@@ -126,6 +134,7 @@ class RazorpayRail:
         amount: Money,
         payment_id: PaymentId,
         idempotency_key: IdempotencyKey,
+        before_send: BeforeSend,
     ) -> RailCharge | None:
         found = self._find_order(tenant_id, payment_id)
         if found is None:
@@ -139,14 +148,16 @@ class RazorpayRail:
         if undebited.status == "failed":
             return undebited  # the notice failed: Razorpay would refuse every debit
         customer = self._lookup(f"/customers/{rail_token.customer_ref}")
+        email, contact = _parsed(lambda: (customer["email"], customer["contact"]))
+        before_send()
         try:
             made = self._api.post(
                 "/payments/create/recurring",
                 {
                     # Razorpay requires the Payer's email and contact on every debit; they
                     # are read from its own customer record, passed on and never kept.
-                    "email": customer["email"],
-                    "contact": customer["contact"],
+                    "email": email,
+                    "contact": contact,
                     "amount": amount.minor,
                     "currency": amount.currency,
                     "order_id": order["id"],
@@ -156,6 +167,8 @@ class RazorpayRail:
                     "notes": {PAYMENT_ID_NOTE: payment_id, TENANT_NOTE: tenant_id},
                 },
             )
+        except RazorpayNotReached as unread:
+            raise DebitNotMade(str(unread)) from None
         except RazorpayRefused as refused:
             if _not_yet(refused):
                 return _parsed(lambda: _scheduled(payment_id, order))
@@ -163,10 +176,9 @@ class RazorpayRail:
             return RailCharge(
                 payment_id=payment_id, status="failed", amount=amount, failure_code=refused.code
             )
+        rail_payment_id = _parsed(lambda: _id(made["razorpay_payment_id"]))
         scheduled = _parsed(lambda: _scheduled(payment_id, order))
-        return scheduled.model_copy(
-            update={"rail_payment_id": _parsed(lambda: str(made["razorpay_payment_id"]))}
-        )
+        return scheduled.model_copy(update={"rail_payment_id": rail_payment_id})
 
     def collect(
         self,
@@ -341,7 +353,9 @@ class RazorpayRail:
             return _parsed(lambda: _undebited(payment_id, order))
         # Attempted, but the payment isn't listed yet: still in flight, whatever the notice.
         scheduled = _parsed(lambda: _scheduled(payment_id, order))
-        return scheduled.model_copy(update={"rail_payment_id": made["id"]}) if made else scheduled
+        if made is None:
+            return scheduled.model_copy(update={"debit_unknown": True})
+        return scheduled.model_copy(update={"rail_payment_id": made["id"]})
 
     def _upi_charge(self, payment_id: PaymentId, found: dict[str, Any]) -> RailCharge | None:
         """The charge on a one-time UPI order, or None if the Payer was never asked: an
@@ -443,6 +457,13 @@ def _debited(payment_id: PaymentId, payment: dict[str, Any]) -> RailCharge:
         rail_payment_id=payment["id"],
         failure_code=None if captured else (payment.get("error_code") or "UNKNOWN"),
     )
+
+
+def _id(value: Any) -> str:
+    """Razorpay's id, never an empty or missing one read as text."""
+    if not isinstance(value, str) or not value:
+        raise ValueError("no id")
+    return value
 
 
 def _done(refund: dict[str, Any]) -> bool:

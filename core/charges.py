@@ -51,6 +51,12 @@ def record_charge(
         raise RuntimeError(f"Payment {payment_id} vanished")
     if charge is None:
         return payment
+    if payment.may_be_debited and charge.status == "failed" and charge.rail_payment_id is None:
+        # A failure that names no payment at the rail says nothing about the debit that may
+        # have been made (#331): a lost order or payment, a notice read as failed. Only the
+        # rail's own payment, or the debit step hearing that none was made, can fail it.
+        log.error("Payment %s may have been debited; not failing it", payment_id)
+        return payment
     moved = payment.charged(
         charge.status, charge.rail_payment_id, charge.failure_code, now, charge.debit_after
     )

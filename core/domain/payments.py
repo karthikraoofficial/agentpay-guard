@@ -68,8 +68,28 @@ class Payment(BaseModel):
     # have approved at the rail, and the UPI address the Payer gave, masked.
     approve_by: AwareDatetime | None = None
     upi_address: str | None = None
+    # When the Guard was about to send the card debit, saved before sending it (#331). Kept
+    # unless the rail certainly made no debit, so it is the Guard's own record that one may
+    # have been made, whatever the rail shows.
+    debit_sent_at: AwareDatetime | None = None
     created_at: AwareDatetime
     updated_at: AwareDatetime
+
+    @property
+    def debit_unknown(self) -> bool:
+        """A debit may have been made, and the rail hasn't said: never send another, and
+        never fail the Payment, until it does."""
+        return (
+            self.status == "scheduled"
+            and self.debit_sent_at is not None
+            and self.rail_payment_id is None
+        )
+
+    @property
+    def may_be_debited(self) -> bool:
+        """The Guard sent the debit, or the rail named its payment: only the rail's own
+        payment can then say it failed."""
+        return self.debit_sent_at is not None or self.rail_payment_id is not None
 
     @property
     def awaits_payer(self) -> bool:

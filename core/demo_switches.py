@@ -24,6 +24,7 @@ from core.domain.rails import RailToken
 from core.domain.refunds import RefundId
 from core.evidence import ModelNarrative, NarrativeWriter
 from core.ports import (
+    BeforeSend,
     Clock,
     IdempotencyKey,
     PaymentRail,
@@ -103,13 +104,16 @@ class SwitchedRail:
         amount: Money,
         payment_id: PaymentId,
         idempotency_key: IdempotencyKey,
+        before_send: BeforeSend,
     ) -> RailCharge | None:
         self._check_up(tenant_id)
         if self._inner.get_charge(tenant_id, payment_id) is None and self._on(
             tenant_id, "rail_declining", payment_id
         ):
             return _declined(payment_id, amount)
-        return self._inner.debit(tenant_id, rail_token, amount, payment_id, idempotency_key)
+        return self._inner.debit(
+            tenant_id, rail_token, amount, payment_id, idempotency_key, before_send
+        )
 
     def collect(
         self,

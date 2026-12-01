@@ -23,7 +23,7 @@ from core.domain.parties import TenantId
 from core.domain.payments import PaymentId
 from core.domain.rails import RAIL_NOTICE_FAILED, RailToken
 from core.domain.refunds import RefundId
-from core.ports import IdempotencyKey, PaymentRail, RailCharge, RailRefund, UnitOfWork
+from core.ports import BeforeSend, IdempotencyKey, PaymentRail, RailCharge, RailRefund, UnitOfWork
 
 # The mock test card whose Pre-debit notice fails (adapters/memory/rail.py).
 NOTICE_FAILS = "token_mock_notice_fails"
@@ -56,6 +56,7 @@ class SettlingMockRail:
         amount: Money,
         payment_id: PaymentId,
         idempotency_key: IdempotencyKey,
+        before_send: BeforeSend,
     ) -> RailCharge | None:
         with self._store.transaction(tenant_id) as tx:
             payment = tx.get_payment(payment_id)
@@ -71,7 +72,8 @@ class SettlingMockRail:
                 failure_code=RAIL_NOTICE_FAILED,
                 debit_after=payment.debit_after,
             )
-        # The debit is made now; the sweep captures it once it is old enough.
+        # The debit is made now; the sweep captures it once it is old enough. Nothing is
+        # sent anywhere and no money moves, so there is no `before_send` to record.
         return RailCharge(
             payment_id=payment_id,
             status="scheduled",

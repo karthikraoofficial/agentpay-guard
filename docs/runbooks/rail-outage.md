@@ -47,13 +47,21 @@ The rail (Razorpay, or the mock rail on the hosted demo) is down, slow, rate-lim
   - **The rail has no record and never answered for it:** the Payment is failed with `RAIL_CHARGE_MISSING` and its Decision Voided, never charged late (ADR-0016). A Refund is failed with `RAIL_REFUND_MISSING`, so no money moved and the Tenant can ask again.
   - **The rail answered once but can't find it now:** that's treated as a lookup fault and retried, never failed.
   - **Razorpay doesn't list a Refund, but its payment's `amount_refunded` says more was refunded than the list shows:** the Refund stays pending and every sweep counts an error (#339). The worker log names the payment and the Refund (`may have been made`). Check the payment in Razorpay's Dashboard and raise it with Razorpay. Don't refund it again, and don't edit the stored Refund: it settles by itself once Razorpay's list or webhook agrees.
+  - **A card debit's answer was lost** (timeout, 5xx): the Payment stays `scheduled` with `debit_sent_at` set, and is never sent again or failed by the Guard, even once its Mandate ends (#331, ADR-0017). To list them:
+
+    ```bash
+    psql -c "select tenant_id, payment_id, debit_sent_at from payments
+             where status = 'scheduled' and rail_payment_id is null and debit_sent_at is not null"
+    ```
+
+    Look the order up in Razorpay's Dashboard by its receipt (our Payment id). If it shows a payment, the next sweep settles ours. If it shows none, raise it with Razorpay and leave the Payment alone: it keeps holding the Mandate's limit, and the unsettled alert keeps firing.
   - **The rail errors:** that's logged and retried next interval.
 - **Rail webhooks are retried by Razorpay.** Each is acted on at most once, so a burst after an outage settles each Payment once.
 - **The circuit breaker fails fast (ADR-0025).**
   - **Opening:** after `AGENTPAY_RAIL_BREAKER_FAILURES` (5) unknown outcomes in a row, it opens. The API logs `rail breaker opened: payments and refunds answer 503 RAIL_UNAVAILABLE`.
   - **While open:** for `AGENTPAY_RAIL_BREAKER_OPEN_SECONDS` (30), `POST /v1/payments` and `POST /v1/payments/{id}/refunds` answer `503 RAIL_UNAVAILABLE` with `Retry-After` at once, and write nothing. Agents and Tenants retry after that, with the same Idempotency-Key.
   - **After the open period:** one request is let through to try the rail. An answer closes the breaker, and another timeout reopens it.
-- **Keys:** a `401`/`403` from Razorpay is treated as "unknown" (`RailUnavailable`), not as a refusal, so bad keys stall Payments rather than failing them.
+- **Keys:** a `401`/`403` from Razorpay is treated as "unknown" (`RailUnavailable`), not as a refusal, so bad keys stall Payments rather than failing them. A debit they turn away was certainly not made, so it is sent again once the keys work.
 
 ## What to do
 
