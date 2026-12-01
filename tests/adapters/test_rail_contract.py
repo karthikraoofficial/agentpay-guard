@@ -7,8 +7,8 @@ outcome, and a way to let a scheduled charge settle.
 - `mock-notice`: MockRail with a Pre-debit notice period, on a clock the test moves.
 - `razorpay-fake`: RazorpayRail against the fake Razorpay API, which also settles on demand.
 - `razorpay`: RazorpayRail against the real test account, under `-m contract` only. It needs
-  the refs `python -m adapters.razorpay.wizard` prints. It cannot settle: a test token
-  expires before Razorpay allows the debit (ADR-0017), so debit and settle cases run on
+  the refs `python -m adapters.razorpay.wizard` prints. It cannot settle: no
+  test-mode debit has ever completed (ADR-0017), so debit and settle cases run on
   the others; it does check that a debit made too early is "not yet".
 """
 
@@ -188,7 +188,7 @@ def harness(request: pytest.FixtureRequest) -> Iterator[RailHarness]:
 
 def _settle(h: RailHarness, payment_id: PaymentId) -> None:
     if h.settle is None:
-        pytest.skip("a test token expires before Razorpay allows the debit (ADR-0017)")
+        pytest.skip("Razorpay allows the debit only after 36 h 5 min (ADR-0017)")
     h.settle(TENANT, payment_id)
 
 
@@ -263,7 +263,7 @@ def test_scheduling_a_settled_payment_again_never_reopens_it(harness: RailHarnes
 
 def test_a_debit_the_rail_cannot_make_settles_to_failed_with_a_code(harness: RailHarness) -> None:
     if harness.fails is None:
-        pytest.skip("a test token expires before Razorpay allows the debit (ADR-0017)")
+        pytest.skip("Razorpay allows the debit only after 36 h 5 min (ADR-0017)")
     payment_id = harness.payment_id("pmt_fails")
     _schedule(harness, payment_id, harness.fails)
 
@@ -318,7 +318,7 @@ def test_a_debit_before_the_notice_period_ends_is_not_yet(harness: RailHarness) 
 
 def test_once_the_notice_period_ends_the_debit_is_made_once(harness: RailHarness) -> None:
     if harness.has_notice and harness.end_notice is None:
-        pytest.skip("a test token expires before Razorpay allows the debit (ADR-0017)")
+        pytest.skip("Razorpay allows the debit only after 36 h 5 min (ADR-0017)")
     payment_id = harness.payment_id("pmt_debited")
     _schedule(harness, payment_id)
     if harness.end_notice is not None:

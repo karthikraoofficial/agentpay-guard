@@ -1,6 +1,6 @@
 # Mock settle captures demo Payments, and never runs on a real rail
 
-Demo journey 3 needs a captured Payment to dispute. On the hosted demo the rail is MockRail, which keeps its charges inside the API process and sends no webhook, so a Payment stays `scheduled` forever and no Dispute can be opened. Razorpay test mode can't help either: a test token expires before its debit is allowed (ADR-0017).
+Demo journey 3 needs a captured Payment to dispute. On the hosted demo the rail is MockRail, which keeps its charges inside the API process and sends no webhook, so a Payment stays `scheduled` forever and no Dispute can be opened. Razorpay test mode can't help either: ~~a test token expires before its debit is allowed (ADR-0017)~~ _(Updated: #299)_ no card debit has ever completed there (ADR-0017).
 
 So the hosted demo sets `AGENTPAY_MOCK_SETTLE_AFTER_SECONDS` (about 60). The worker's reconciliation sweep then asks a settling mock rail about each scheduled mock Payment older than that. That rail answers from the stored Payment: debited means captured. The sweep applies the answer through the same transition a rail webhook uses, so the capture writes the same Audit record, outbox event and Tenant webhook as a real one. A mock Payment that was never debited is failed with `RAIL_CHARGE_MISSING`, as on any rail (ADR-0016).
 

@@ -2,8 +2,8 @@
 Payment, which the Tenant then refunds (#211); and demo journey 3 (Phase 5), that Payment
 is disputed and its Evidence pack is cited, signed off and verified.
 
-A real test-mode card debit can't complete, because Razorpay waits 36 h 5 min after the
-Pre-debit notice and a test token expires before that (ADR-0017). So this runs the whole
+A real test-mode card debit has never completed: Razorpay waits 36 h 5 min after the
+Pre-debit notice, and every debit tried since got HTTP 500 (ADR-0017). So this runs the whole
 path on the mock rail with the same notice period and a clock the test moves. The real
 Razorpay half (allow, `scheduled`, notice delivered) is the runbook in the README."""
 
