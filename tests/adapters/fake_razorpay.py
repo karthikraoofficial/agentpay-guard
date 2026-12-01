@@ -29,12 +29,23 @@ returned when probed:
 import json
 import threading
 from dataclasses import dataclass, field
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal
 
 import httpx
 
 NOTICE_SECONDS = 36 * 3600 + 5 * 60
 CREATED_AT = 1_793_391_196  # 2026-10-30T20:13:16Z, the prototype's notice order
+
+
+DebitFault = Literal[
+    "500 attempted",
+    "500 silent",
+    "timeout silent",
+    "made but hidden",
+    "answer unreadable",
+    "rate limited",
+    "not connected",
+]
 
 
 @dataclass
@@ -57,6 +68,12 @@ class FakeRazorpay:
     now: int = CREATED_AT
     notice_delivered: bool = True
     refuse_debits: bool = False
+    # How the next debit goes wrong (#331): a 500 that raises `attempts` and makes nothing
+    # (seen on 2026-11-29); a 500 or timeout that shows nothing; a payment made, but the
+    # answer lost and Razorpay showing nothing until `reveal()`; or a call refused before
+    # Razorpay reads it (429), or never connected.
+    debit_goes_wrong: DebitFault | None = None
+    _hidden: list[tuple[dict[str, Any], dict[str, Any]]] = field(default_factory=list)
     # Tokens whose notices Razorpay marks failed, just after the order is made.
     failed_notices: set[str] = field(default_factory=set)
     # Razorpay payment id -> its refunds; the status a new refund answers with; and
@@ -87,6 +104,13 @@ class FakeRazorpay:
         payment = self._payment(order, order["notes"])
         payment.update(status=status, error_code=error_code, created_at=self.now + 200_000)
         return str(payment["id"])
+
+    def reveal(self) -> None:
+        """Razorpay now lists the debits it made but hid."""
+        for order, payment in self._hidden:
+            order["attempts"] += 1
+            self.payments.setdefault(order["id"], []).append(payment)
+        self._hidden.clear()
 
     def complete_checkout(self, order_id: str, status: str = "captured") -> str:
         """A person pays a registration order in Checkout; returns the card token's id."""
@@ -223,8 +247,25 @@ class FakeRazorpay:
             )
         if self.refuse_debits:
             return _error(400, "BAD_REQUEST_ERROR", "payment_failed")
+        fault, self.debit_goes_wrong = self.debit_goes_wrong, None
+        if fault == "rate limited":
+            return _error(429, "BAD_REQUEST_ERROR", "NA")
+        if fault == "not connected":
+            raise httpx.ConnectError("fake: never connected")
+        if fault == "500 attempted":
+            order.update(attempts=order["attempts"] + 1, status="attempted")
+        if fault in ("500 attempted", "500 silent"):
+            return _error(500, "SERVER_ERROR", "NA")
+        if fault == "timeout silent":
+            raise httpx.ReadTimeout("fake timeout on the debit")
         payment = self._payment(order, body["notes"])
+        if fault == "made but hidden":
+            self.payments[order["id"]].remove(payment)
+            self._hidden.append((order, payment))
+            raise httpx.ReadTimeout("fake timeout after the debit")
         order["attempts"] += 1
+        if fault == "answer unreadable":
+            return httpx.Response(200, json={"razorpay_order_id": order["id"]})
         return httpx.Response(
             200,
             json={

@@ -11,6 +11,7 @@ from core.domain.payments import PaymentId
 from core.domain.rails import RailName, RailToken
 from core.domain.refunds import RefundId
 from core.ports import (
+    BeforeSend,
     IdempotencyKey,
     PaymentRail,
     RailCharge,
@@ -71,9 +72,10 @@ class RoutedRail:
         amount: Money,
         payment_id: PaymentId,
         idempotency_key: IdempotencyKey,
+        before_send: BeforeSend,
     ) -> RailCharge | None:
         rail = self._for_token(rail_token)
-        return rail.debit(tenant_id, rail_token, amount, payment_id, idempotency_key)
+        return rail.debit(tenant_id, rail_token, amount, payment_id, idempotency_key, before_send)
 
     def collect(
         self,

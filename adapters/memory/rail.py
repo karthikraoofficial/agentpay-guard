@@ -24,6 +24,7 @@ from core.domain.payments import PaymentId
 from core.domain.rails import RAIL_NOTICE_FAILED, RailToken
 from core.domain.refunds import RefundId
 from core.ports import (
+    BeforeSend,
     Clock,
     IdempotencyKey,
     PaymentRail,
@@ -150,6 +151,7 @@ class MockRail:
         amount: Money,
         payment_id: PaymentId,
         idempotency_key: IdempotencyKey,
+        before_send: BeforeSend,
     ) -> RailCharge | None:
         with self._lock:
             key = (tenant_id, payment_id)
@@ -158,6 +160,7 @@ class MockRail:
                 return charge  # nothing to debit, or debited already: never twice
             if not _over(charge.debit_after, self._clock):
                 return charge  # the notice period isn't over: not yet
+            before_send()
             debited = self._debited(key, amount).model_copy(
                 update={"debit_after": charge.debit_after}
             )

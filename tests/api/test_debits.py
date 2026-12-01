@@ -35,12 +35,14 @@ class CountsDebits(MockRail):
         self.times_out: set[PaymentId] = set()
         self.loses_answer: set[PaymentId] = set()  # the debit is made, the answer lost
 
-    def debit(self, tenant_id, rail_token, amount, payment_id, idempotency_key):  # type: ignore[no-untyped-def]
+    def debit(self, tenant_id, rail_token, amount, payment_id, idempotency_key, before_send):  # type: ignore[no-untyped-def]
         self.calls.append(payment_id)
         if payment_id in self.times_out:
             self.times_out.discard(payment_id)
             raise RailUnavailable("mock debit timed out")
-        charge = super().debit(tenant_id, rail_token, amount, payment_id, idempotency_key)
+        charge = super().debit(
+            tenant_id, rail_token, amount, payment_id, idempotency_key, before_send
+        )
         if payment_id in self.loses_answer:
             self.loses_answer.discard(payment_id)
             raise RailUnavailable("mock debit timed out after debiting")

@@ -143,7 +143,7 @@ _Avoid_: False positive, false decline
 ## Payments
 
 **Payment**:
-The money movement for one allowed Decision or approved step-up, for exactly its amount. A Decision has at most one Payment. A Payment is scheduled from the moment it is made, and becomes captured or failed when the rail reports back, or failed at once if the rail refuses it. On a rail with a Pre-debit notice, the card is debited only once the notice period ends, and a Payment whose Mandate was revoked, or whose Agent was disabled, by then fails instead, as does one whose Pre-debit notice failed. On one-time UPI, nothing reaches the rail until the Payer gives a UPI address and approves at the rail; a decline, or no approval by the end of the Payment window, fails it (ADR-0034).
+The money movement for one allowed Decision or approved step-up, for exactly its amount. A Decision has at most one Payment. A Payment is scheduled from the moment it is made, and becomes captured or failed when the rail reports back, or failed at once if the rail refuses it. On a rail with a Pre-debit notice, the card is debited only once the notice period ends, and a Payment whose Mandate was revoked, or whose Agent was disabled, by then fails instead, as does one whose Pre-debit notice failed. Once a debit may have been made, the Payment stays scheduled until the rail says how it ended: it is never debited again, nor failed for any of those reasons. On one-time UPI, nothing reaches the rail until the Payer gives a UPI address and approves at the rail; a decline, or no approval by the end of the Payment window, fails it (ADR-0034).
 _Avoid_: Transaction, Agent payment request (that is only the ask)
 
 **Instrument kind**:

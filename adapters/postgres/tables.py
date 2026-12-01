@@ -295,6 +295,7 @@ payments = Table(
     Column("instrument_kind", String, nullable=False, server_default="card"),
     Column("approve_by", DateTime(timezone=True), nullable=True),
     Column("upi_address", String, nullable=True),  # masked (non-negotiable 7)
+    Column("debit_sent_at", DateTime(timezone=True), nullable=True),  # #331
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
     ForeignKeyConstraint(

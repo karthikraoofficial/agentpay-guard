@@ -22,6 +22,11 @@ TIMEOUT_SECONDS = 10.0
 _NOT_OURS_TO_JUDGE = frozenset({401, 403, 429})
 
 
+class RazorpayNotReached(RailUnavailable):
+    """Razorpay certainly did nothing with the request: it was never sent, or was turned
+    away unread (rate limit, bad keys). Every other `RailUnavailable` may have acted."""
+
+
 class RazorpayRefused(Exception):
     """Razorpay refused the request. `code` is its error code (such as
     BAD_REQUEST_ERROR), `reason` its finer reason when it gives one, and `description`
@@ -57,10 +62,14 @@ class RazorpayApi:
     def _call(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
         try:
             response = self._client.request(method, path, **kwargs)
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as exc:
+            raise RazorpayNotReached(f"Razorpay {method} {path}: {type(exc).__name__}") from None
         except httpx.HTTPError as exc:  # timeouts and network errors
             raise RailUnavailable(f"Razorpay {method} {path}: {type(exc).__name__}") from None
         status = response.status_code
-        if status >= 500 or status in _NOT_OURS_TO_JUDGE:
+        if status in _NOT_OURS_TO_JUDGE:
+            raise RazorpayNotReached(f"Razorpay {method} {path}: HTTP {status}")
+        if status >= 500:
             raise RailUnavailable(f"Razorpay {method} {path}: HTTP {status}")
         try:
             body: dict[str, Any] = response.json()

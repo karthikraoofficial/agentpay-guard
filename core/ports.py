@@ -13,7 +13,7 @@ Clock and UnitOfWork were added in Phase 1; UnitOfWork replaced the Phase 0 gene
 Store. Later PRDs may refine any of them.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from collections.abc import Set as AbstractSet
 from contextlib import AbstractContextManager
 from datetime import date, datetime, timedelta
@@ -93,6 +93,9 @@ class RailCharge(_Frozen):
     # The earliest the rail lets the debit happen, once the Pre-debit notice period ends
     # (ADR-0017). None when there is no such wait, as on the mock rail.
     debit_after: datetime | None = None
+    # A debit was attempted but the rail shows no payment for it: one may still appear, so
+    # this charge is never taken for one that wasn't debited (#331).
+    debit_unknown: bool = False
 
 
 class RailRefund(_Frozen):
@@ -128,9 +131,18 @@ class RailOrder(_Frozen):
     debit_after: datetime | None
 
 
+# Called just before a debit is sent. It raises to stop it.
+BeforeSend = Callable[[], None]
+
+
 class RailUnavailable(Exception):
     """The rail call's outcome is unknown (timeout, 5xx). The charge may or may not exist, so
     the caller must not guess: it looks the charge up again by Payment id later."""
+
+
+class DebitNotMade(RailUnavailable):
+    """The rail couldn't be asked to debit, so it certainly made none: the request never
+    reached it, or it turned it away unread (429). The debit may be sent again."""
 
 
 class CardCheckout(Protocol):
@@ -185,13 +197,19 @@ class PaymentRail(Protocol):
         amount: Money,
         payment_id: PaymentId,
         idempotency_key: IdempotencyKey,
+        before_send: BeforeSend,
     ) -> RailCharge | None:
         """Debit the card for a scheduled charge once its notice period is over. Never
         debits twice for one Payment asked one after another: once a debit was made, this
         returns its charge. A rail without idempotency keys (Razorpay) ignores the key and
         checks the Payment's own charge instead (ADR-0014).
         `scheduled` with no rail payment id means not yet. None: the rail has no charge
-        for the Payment."""
+        for the Payment.
+
+        `before_send` is called once, just before the call that can move money and after
+        every lookup; if it raises, nothing is sent (#331). After it, an answer with no
+        rail payment id, or `DebitNotMade`, says no debit was made. Any other error,
+        `RailUnavailable` included, leaves that unknown."""
         ...
 
     def collect(

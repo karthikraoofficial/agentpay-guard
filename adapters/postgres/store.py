@@ -516,6 +516,7 @@ class PostgresTransaction:
                 failure_code=row["failure_code"],
                 debit_after=row["debit_after"],
                 upi_address=row["upi_address"],
+                debit_sent_at=row["debit_sent_at"],
                 updated_at=row["updated_at"],
             )
         ).rowcount
@@ -543,6 +544,7 @@ class PostgresTransaction:
             instrument_kind=row["instrument_kind"],
             approve_by=row["approve_by"],
             upi_address=row["upi_address"],
+            debit_sent_at=row["debit_sent_at"],
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )
@@ -1408,6 +1410,7 @@ def _payment_row(payment: Payment) -> dict[str, object]:
         "instrument_kind": payment.instrument_kind,
         "approve_by": payment.approve_by,
         "upi_address": payment.upi_address,
+        "debit_sent_at": payment.debit_sent_at,
         "created_at": payment.created_at,
         "updated_at": payment.updated_at,
     }
