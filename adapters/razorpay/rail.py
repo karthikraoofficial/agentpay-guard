@@ -288,8 +288,8 @@ class RazorpayRail:
         return self._find_refund(tenant_id, rail_payment_id, refund_id)
 
     def token_expires_at(self, rail_token: RailToken) -> datetime | None:
-        """When Razorpay expires the token, or None if it doesn't know the token. Test
-        tokens last until 23:59:59 IST the day after registration."""
+        """When Razorpay expires the token, or None if it doesn't know the token. A
+        test token's date looks like the end of the current month, and moves on (#299)."""
         try:
             token = self._api.get(
                 f"/customers/{rail_token.customer_ref}/tokens/{rail_token.token_ref}"

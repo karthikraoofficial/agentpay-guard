@@ -127,7 +127,7 @@ class Settings(BaseSettings):
     # Without it no webhook endpoint can be registered and no Tenant webhook is sent.
     webhook_encryption_key: SecretStr | None = None
     # A registered test card, for the rail contract tests only. Printed by
-    # `python -m adapters.razorpay.wizard`; Razorpay expires it within about a day.
+    # `python -m adapters.razorpay.wizard`; re-run it when the tests say it expired.
     razorpay_test_customer_ref: str | None = None
     razorpay_test_token_ref: str | None = None
     # The Demo Tenant's two keys, as `api.admin create-tenant` printed them, for the demo

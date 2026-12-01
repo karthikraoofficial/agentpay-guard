@@ -4,9 +4,9 @@
 
 Needs AGENTPAY_RAZORPAY_KEY_ID (a test key) and AGENTPAY_RAZORPAY_KEY_SECRET in `.env`.
 A person pays ₹1 in Razorpay Checkout with a recurring test card, and Razorpay keeps a
-card token for later debits. Test tokens last until 23:59:59 IST the day after they are
-made, so re-run this before each contract run. Nothing secret is printed: the page shows
-only the key id, which Checkout needs and which is public.
+card token for later debits. A test token's `expired_at` looks like the end of the
+current month (#299): re-run this when the contract tests say it expired. Nothing secret
+is printed: the page shows only the key id, which Checkout needs and which is public.
 """
 
 import html
