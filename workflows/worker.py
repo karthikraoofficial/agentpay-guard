@@ -203,7 +203,14 @@ async def sweep_forever(
                 )
             older_than = sweep_age(settings, name)
             result += await asyncio.to_thread(
-                sweep, store, rail, clock, older_than, name, demo_tenant
+                sweep,
+                store,
+                rail,
+                clock,
+                older_than,
+                name,
+                demo_tenant,
+                timedelta(seconds=settings.demo_refund_ask_after_seconds),
             )
         report_sweep(telemetry, result)
         if result.checked:

@@ -93,6 +93,13 @@ def test_demo_controls_are_for_the_mock_rail_only() -> None:
         make_settings(demo_controls_tenant_id="ten_demo", **RAZORPAY)
 
 
+@pytest.mark.parametrize("seconds", [0, 9, 3601])
+def test_a_demo_refund_is_asked_about_between_ten_seconds_and_an_hour(seconds: int) -> None:
+    assert make_settings().demo_refund_ask_after_seconds == 30
+    with pytest.raises(ValidationError, match="demo_refund_ask_after_seconds"):
+        make_settings(demo_refund_ask_after_seconds=seconds)
+
+
 def test_the_mock_notice_period_is_for_the_mock_rail_with_mock_settle() -> None:
     """The deployed mock rail's Pre-debit notice period: only the worker's mock settle
     debits it, so it needs mock settle, and it is refused with a real rail."""

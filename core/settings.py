@@ -116,6 +116,10 @@ class Settings(BaseSettings):
     # long from its start before another can begin, because it affects every visitor.
     demo_rail_outage_seconds: int = Field(default=60, gt=0, le=600)
     demo_rail_cooldown_seconds: int = Field(default=300, gt=0, le=3600)
+    # How old the Demo Tenant's Refund on a real rail is before the sweep asks the rail about
+    # it, because the rail's webhook can be minutes late (#337). It reads the rail and
+    # changes nothing there, so it isn't a Demo control.
+    demo_refund_ask_after_seconds: int = Field(default=30, ge=10, le=3600)
     # The one Razorpay test-mode account every Tenant charges through (ADR-0012). All three
     # are required with AGENTPAY_RAIL=razorpay, and only a test key is ever accepted.
     razorpay_key_id: str | None = None
