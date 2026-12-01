@@ -530,3 +530,98 @@ def test_a_refund_of_a_payment_razorpay_cannot_read_is_unclear(
 ) -> None:
     with pytest.raises(RailUnavailable):
         _refund(rail, "pmt_paid", "pay_unknown", "rfd_one")
+
+
+# --- A refund missing from Razorpay's list (#339) --------------------------------------
+
+
+def _ask(rail: RazorpayRail, paid: str, refund_id: str = "rfd_one"):  # type: ignore[no-untyped-def]
+    return rail.get_refund(TENANT, PaymentId("pmt_paid"), paid, RefundId(refund_id))
+
+
+def test_a_refund_missing_while_the_payment_says_refunded_is_unclear(
+    rail: RazorpayRail, fake: FakeRazorpay
+) -> None:
+    paid = _captured(rail, fake)
+    _refund(rail, "pmt_paid", paid, "rfd_one")
+    fake.lose_refunds()
+
+    with pytest.raises(RailUnavailable):
+        _ask(rail, paid)
+
+
+def test_a_refund_missing_with_nothing_unaccounted_for_was_never_made(
+    rail: RazorpayRail, fake: FakeRazorpay
+) -> None:
+    paid = _captured(rail, fake)
+    _refund(rail, "pmt_paid", paid, "rfd_other")
+
+    assert _ask(rail, paid) is None
+
+
+@pytest.mark.parametrize("status", ["pending", "failed"])
+def test_another_refund_explains_the_amount_only_once_processed(
+    rail: RazorpayRail, fake: FakeRazorpay, status: str
+) -> None:
+    paid = _captured(rail, fake)
+    _refund(rail, "pmt_paid", paid, "rfd_one")
+    _refund(rail, "pmt_paid", paid, "rfd_other")
+    fake.refunds[paid] = [{**fake.refunds[paid][1], "status": status}]
+    _payment_of(fake, paid)["amount_refunded"] = 20_000  # ours, or the other one
+
+    with pytest.raises(RailUnavailable):
+        _ask(rail, paid)
+
+
+def test_another_processed_refund_does_not_hide_the_missing_one(
+    rail: RazorpayRail, fake: FakeRazorpay
+) -> None:
+    paid = _captured(rail, fake)
+    _refund(rail, "pmt_paid", paid, "rfd_one")
+    _refund(rail, "pmt_paid", paid, "rfd_other")
+    del fake.refunds[paid][0]
+
+    with pytest.raises(RailUnavailable):
+        _ask(rail, paid)
+
+
+@pytest.mark.parametrize("amount_refunded", [None, "gone"])
+def test_a_missing_refund_of_a_payment_that_cannot_be_read_is_unclear(
+    rail: RazorpayRail, fake: FakeRazorpay, amount_refunded: str | None
+) -> None:
+    paid = _captured(rail, fake)
+    payment = _payment_of(fake, paid)
+    if amount_refunded is None:
+        payment["amount_refunded"] = None
+    else:
+        fake.payments.clear()
+
+    with pytest.raises(RailUnavailable):
+        _ask(rail, paid)
+
+
+def test_an_old_refund_is_found_behind_more_than_ten_newer_ones(
+    rail: RazorpayRail, fake: FakeRazorpay
+) -> None:
+    paid = _captured(rail, fake)
+    _refund(rail, "pmt_paid", paid, "rfd_one", 100)
+    for i in range(12):
+        _refund(rail, "pmt_paid", paid, f"rfd_{i}", 100)
+
+    found = _ask(rail, paid)
+
+    assert found is not None and found.refund_id == "rfd_one"
+
+
+def test_a_new_refund_can_still_be_made_while_another_is_unaccounted_for(
+    rail: RazorpayRail, fake: FakeRazorpay
+) -> None:
+    paid = _captured(rail, fake)
+    _refund(rail, "pmt_paid", paid, "rfd_one", 100)
+    fake.lose_refunds()
+
+    assert _refund(rail, "pmt_paid", paid, "rfd_two", 100).status == "processed"
+
+
+def _payment_of(fake: FakeRazorpay, paid: str) -> dict[str, Any]:
+    return next(p for items in fake.payments.values() for p in items if p["id"] == paid)

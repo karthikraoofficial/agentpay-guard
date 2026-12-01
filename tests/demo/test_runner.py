@@ -12,6 +12,7 @@ import httpx
 import pytest
 from pydantic import SecretStr, ValidationError
 
+from adapters.razorpay.api import TIMEOUT_SECONDS
 from core.domain.webhooks import EVENT_ID_HEADER, SIGNATURE_HEADER, body, signature
 from core.settings import DemoRunnerSettings
 from demo_runner.__main__ import main
@@ -855,3 +856,22 @@ async def test_declining_a_card_story_played_on_upi_ends_it_there(
 
     [note] = cards[-1]["mismatches"]
     assert cards[-1]["finished"] and "Decision is Voided" in note
+
+
+async def test_the_runner_waits_longer_than_a_slow_refund_takes_the_api(
+    api: Api, keys: tuple[str, str]
+) -> None:
+    """Making a refund is three Razorpay calls, each with its own limit (#339)."""
+    waits: list[float] = []
+    inner = transport_to(api)
+
+    class Watched(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            waits.append(request.extensions["timeout"]["read"])
+            return await inner.handle_async_request(request)
+
+    async with runner(api, keys, api_transport=Watched()) as client:
+        run_id = (await start(client)).json()["run_id"]
+        await client.post(f"/runs/{run_id}/next", json={"step": 0})
+
+    assert waits and min(waits) > 3 * TIMEOUT_SECONDS

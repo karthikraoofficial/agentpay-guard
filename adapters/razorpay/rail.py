@@ -253,7 +253,7 @@ class RazorpayRail:
                 amount=amount,
                 failure_code=PAYMENT_NOT_CAPTURED,
             )
-        found = self._find_refund(tenant_id, paid, refund_id)
+        found = _ours(self._refunds(paid), tenant_id, refund_id)
         if found is not None:
             return found
         try:
@@ -285,7 +285,11 @@ class RazorpayRail:
     ) -> RailRefund | None:
         if rail_payment_id is None:
             return None
-        return self._find_refund(tenant_id, rail_payment_id, refund_id)
+        listed = self._refunds(rail_payment_id)
+        found = _ours(listed, tenant_id, refund_id)
+        if found is None:
+            self._accounted_for(rail_payment_id, listed, refund_id)
+        return found
 
     def token_expires_at(self, rail_token: RailToken) -> datetime | None:
         """When Razorpay expires the token, or None if it doesn't know the token. A
@@ -359,19 +363,27 @@ class RazorpayRail:
             raise RailUnavailable(f"Razorpay's {paid} is not Payment {payment_id}")
         return _parsed(lambda: payment["status"] in _CAPTURED)
 
-    def _find_refund(
-        self, tenant_id: TenantId, paid: str, refund_id: RefundId
-    ) -> RailRefund | None:
-        found = self._lookup(f"/payments/{paid}/refunds")
-        ours: list[dict[str, Any]] = _parsed(
-            lambda: [
-                r
-                for r in found["items"]
-                if (r.get("notes") or {}).get(REFUND_ID_NOTE) == refund_id
-                and (r.get("notes") or {}).get(TENANT_NOTE) == tenant_id
-            ]
-        )
-        return _parsed(lambda: _refunded(refund_id, ours[0])) if ours else None
+    def _refunds(self, paid: str) -> list[dict[str, Any]]:
+        # 100 is Razorpay's most in one read; its default is 10.
+        found = self._lookup(f"/payments/{paid}/refunds", {"count": "100"})
+        return _parsed(lambda: list(found["items"]))
+
+    def _accounted_for(self, paid: str, listed: list[dict[str, Any]], refund_id: RefundId) -> None:
+        """Refuse to say a refund was never made while Razorpay's payment says more was
+        refunded than its list shows: on 2026-12-01 the list lost one (#339). Only processed
+        refunds count, so a pending one that may or may not be in the total never hides it."""
+        payment = self._lookup(f"/payments/{paid}")
+        said = _parsed(lambda: int(payment["amount_refunded"]))
+        shown = _parsed(lambda: sum(int(r["amount"]) for r in listed if _done(r)))
+        if said > shown:
+            log.error(
+                "Razorpay's %s says %d was refunded but lists %d; Refund %s may have been made",
+                paid,
+                said,
+                shown,
+                refund_id,
+            )
+            raise RailUnavailable(f"Razorpay's refunds of {paid} don't add up")
 
     def _lookup(self, path: str, params: dict[str, str] | None = None) -> dict[str, Any]:
         """A read whose refusal says nothing about the charge, so its outcome is unknown."""
@@ -431,6 +443,24 @@ def _debited(payment_id: PaymentId, payment: dict[str, Any]) -> RailCharge:
         rail_payment_id=payment["id"],
         failure_code=None if captured else (payment.get("error_code") or "UNKNOWN"),
     )
+
+
+def _done(refund: dict[str, Any]) -> bool:
+    return bool(refund["status"] == "processed")
+
+
+def _ours(
+    listed: list[dict[str, Any]], tenant_id: TenantId, refund_id: RefundId
+) -> RailRefund | None:
+    ours: list[dict[str, Any]] = _parsed(
+        lambda: [
+            r
+            for r in listed
+            if (r.get("notes") or {}).get(REFUND_ID_NOTE) == refund_id
+            and (r.get("notes") or {}).get(TENANT_NOTE) == tenant_id
+        ]
+    )
+    return _parsed(lambda: _refunded(refund_id, ours[0])) if ours else None
 
 
 def _refunded(refund_id: RefundId, refund: dict[str, Any]) -> RailRefund:
