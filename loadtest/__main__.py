@@ -6,8 +6,9 @@
 Makes its own load Tenants with test keys (through the admin command, so `.env` must name
 the database the API uses), sets each up over HTTP, then sends Decisions open-loop at
 `--rate` a second, spread over the Tenants' Mandates. Prints the setup, p50/p95/p99, the
-rate achieved, errors and outcomes. Exit 0 when p95 is under 150 ms with no errors and the
-rate was sent, 1 otherwise. Only a loopback base URL is accepted. Never run it against the
+rate achieved, errors and outcomes. Exit 0 when p95 is under 150 ms with no errors, the rate
+was sent, every load Tenant's Audit chain verifies and a sample of its Decisions replays
+identical; 1 otherwise. Only a loopback base URL is accepted. Never run it against the
 hosted demo."""
 
 import argparse
@@ -18,6 +19,7 @@ from collections.abc import Callable
 
 import httpx
 
+from loadtest.integrity import Sampler, check_integrity
 from loadtest.runner import BUDGET_MS, check_local, run_open_loop, summarise, verdict
 from loadtest.targets import (
     TenantFactory,
@@ -52,6 +54,7 @@ async def load(
         targets = await set_up(client, made, mandates)
         packs: set[str] = set()
         reasons: Counter[str] = Counter()
+        sampler = Sampler()
 
         async def send(i: int) -> tuple[int, str | None]:
             target = targets[i % len(targets)]
@@ -69,9 +72,11 @@ async def load(
             pack = body.get("policy_pack") or {}
             packs.add(f"{pack.get('id', '?')}@{pack.get('version', '?')}")
             reasons.update(body.get("reason_codes") or ())
+            sampler.offer(target.tenant, body.get("audit_record_id"))
             return response.status_code, body.get("outcome")
 
         samples = await run_open_loop(send, rate=rate, duration=duration, warmup=warmup)
+        integrity = await check_integrity(client, made, sampler.samples)
     result = summarise(samples, target_rate=rate)
     out(
         f"setup: {tenants} Tenant(s) x {mandates} Mandate(s), {rate:g}/s for {duration:g} s "
@@ -90,11 +95,18 @@ async def load(
     if failed:
         out("errors: " + ", ".join(f"{k}={v}" for k, v in failed.most_common()))
     out("reason codes: " + (", ".join(f"{k}={v}" for k, v in reasons.most_common()) or "none"))
-    problems = verdict(result, budget_ms=budget_ms)
+    out(
+        f"integrity: {integrity.chains_checked} Audit chain(s) verified "
+        f"({integrity.records} records), {integrity.replays_checked} Decision(s) replayed"
+    )
+    problems = verdict(result, budget_ms=budget_ms) + integrity.problems
     for problem in problems:
         out(f"FAIL: {problem}")
     if not problems:
-        out(f"PASS: p95 under {budget_ms:g} ms at {rate:g}/s with no errors")
+        out(
+            f"PASS: p95 under {budget_ms:g} ms at {rate:g}/s with no errors; every chain "
+            "clean and every replay identical"
+        )
     return 1 if problems else 0
 
 
