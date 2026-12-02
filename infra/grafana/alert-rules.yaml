@@ -38,6 +38,15 @@ rules:
     no_data: OK
     threshold: a Payment still scheduled, or a Refund still pending, past the sweep age for 10 minutes
 
+  - uid: agentpay-rail-captured-after-failure
+    title: "Rail: a Payment captured after it failed"
+    runbook: docs/runbooks/rail-outage.md
+    expr: max(agentpay_payments_captured_after_failure)
+    above: 0
+    for: 0s
+    no_data: OK
+    threshold: the rail captured money for a Payment the Guard had already failed, in the last 24 hours; each needs a refund at the rail
+
   - uid: agentpay-rail-breaker-open
     title: "Rail: circuit breaker open"
     runbook: docs/runbooks/rail-outage.md

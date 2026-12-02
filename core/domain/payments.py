@@ -72,6 +72,11 @@ class Payment(BaseModel):
     # unless the rail certainly made no debit, so it is the Guard's own record that one may
     # have been made, whatever the rail shows.
     debit_sent_at: AwareDatetime | None = None
+    # A Late capture (#344): when the rail reported a capture for this Payment after it
+    # had failed, and the rail's id for that payment, which needs refunding at the rail.
+    # The Payment stays failed: a settled Payment never reopens.
+    late_captured_at: AwareDatetime | None = None
+    late_capture_rail_payment_id: str | None = None
     created_at: AwareDatetime
     updated_at: AwareDatetime
 
@@ -127,6 +132,15 @@ class Payment(BaseModel):
             and self.rail_payment_id is None
             and self.debit_after is not None
             and self.debit_after <= now
+        )
+
+    def captured_late(self, rail_payment_id: str | None, at: datetime) -> Self | None:
+        """This failed Payment with the rail's late capture kept, or None when there is
+        nothing new to keep: it isn't failed, or the first late capture is already kept."""
+        if self.status != "failed" or self.late_captured_at is not None:
+            return None
+        return self.model_copy(
+            update={"late_captured_at": at, "late_capture_rail_payment_id": rail_payment_id}
         )
 
     def charged(

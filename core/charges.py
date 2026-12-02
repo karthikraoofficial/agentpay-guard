@@ -62,8 +62,13 @@ def record_charge(
     )
     if moved is None:
         if payment.status == "failed" and charge.status == "captured":
-            # A settled Payment never reopens, but money moved: it needs a refund.
+            # A settled Payment never reopens, but money moved: it needs a refund. Kept so
+            # the sweep counts it and an operator is alerted (#344).
             log.error("Payment %s was captured at the rail after it failed", payment_id)
+            late = payment.captured_late(charge.rail_payment_id, now)
+            if late is not None:
+                tx.update_payment(late)
+                return late
         return payment
     tx.update_payment(moved)
     if moved.status != payment.status:

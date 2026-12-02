@@ -18,6 +18,8 @@ SWEEP_CHECKED = "agentpay.sweep.checked"  # gauge: Payments and Refunds the last
 SWEEP_ERRORS = "agentpay.sweep.errors"  # gauge: of those, the lookups that failed
 PAYMENTS_UNSETTLED = "agentpay.payments.unsettled"  # gauge: scheduled past the sweep age
 REFUNDS_UNSETTLED = "agentpay.refunds.unsettled"  # gauge: pending past the sweep age
+# gauge: failed Payments the rail captured all the same, in the last day (#344)
+PAYMENTS_CAPTURED_AFTER_FAILURE = "agentpay.payments.captured_after_failure"
 RAIL_BREAKER_OPEN = "agentpay.rail.breaker_open"  # gauge: 1 while the API refuses rail calls
 
 # Model outage (docs/runbooks/model-outage.md)
@@ -44,6 +46,7 @@ def report_sweep(telemetry: Telemetry, sweep: SweepResult) -> None:
     telemetry.set_gauge(SWEEP_ERRORS, sweep.errors, {})
     telemetry.set_gauge(PAYMENTS_UNSETTLED, sweep.unsettled_payments, {})
     telemetry.set_gauge(REFUNDS_UNSETTLED, sweep.unsettled_refunds, {})
+    telemetry.set_gauge(PAYMENTS_CAPTURED_AFTER_FAILURE, sweep.late_captures, {})
 
 
 def report_breaker(telemetry: Telemetry, is_open: bool) -> None:

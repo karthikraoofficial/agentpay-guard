@@ -178,3 +178,57 @@ def test_0032_never_drops_the_record_of_a_debit_that_may_have_been_made() -> Non
     with store.transaction(made.tenant_id()) as tx:
         read = tx.get_payment(payment_id)
     assert read is not None and read.debit_sent_at is None
+
+
+def test_0033_never_drops_the_record_of_a_late_capture() -> None:
+    import pytest
+    from alembic import command
+    from fastapi.testclient import TestClient
+    from sqlalchemy import make_url
+
+    from adapters.postgres.store import PostgresStore
+    from api.main import create_app
+    from core.domain.payments import PaymentId
+    from core.settings import get_settings
+    from tests.api.conftest import NOW, Api, MovableClock
+    from tests.api.test_payments import Payments
+    from tests.conftest import make_settings
+
+    configured = make_url(str(get_settings().database_url))
+    url = configured.set(database=f"{configured.database}_mig33_test")
+    admin = create_engine(configured.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    with admin.connect() as conn:
+        conn.execute(text(f'DROP DATABASE IF EXISTS "{url.database}" WITH (FORCE)'))
+        conn.execute(text(f'CREATE DATABASE "{url.database}"'))
+    admin.dispose()
+    config = Config("alembic.ini")
+    config.attributes["database_url"] = url.render_as_string(hide_password=False)
+    command.upgrade(config, "head")
+    store, clock = PostgresStore(create_engine(url)), MovableClock(NOW)
+    made = Payments(
+        Api(TestClient(create_app(make_settings(), store=store, clock=clock)), store, clock)
+    )
+    payment_id = PaymentId(made.pay(made.allow()["decision_id"]).json()["payment_id"])
+
+    def save(**values: object) -> None:
+        with store.transaction(made.tenant_id()) as tx:
+            payment = tx.lock_payment(payment_id)
+            assert payment is not None
+            tx.update_payment(payment.model_copy(update=values))
+
+    save(status="failed", late_captured_at=NOW, late_capture_rail_payment_id="pay_late")
+    with store.transaction(made.tenant_id()) as tx:
+        read = tx.get_payment(payment_id)
+    assert read is not None
+    assert (read.late_captured_at, read.late_capture_rail_payment_id) == (NOW, "pay_late")
+    assert store.late_captures(NOW) == [(made.tenant_id(), payment_id)]
+
+    with pytest.raises(RuntimeError, match="captured after failing"):
+        command.downgrade(config, "0032_payments_debit_sent_at")
+
+    save(late_captured_at=None, late_capture_rail_payment_id=None)
+    command.downgrade(config, "0032_payments_debit_sent_at")
+    command.upgrade(config, "head")
+    with store.transaction(made.tenant_id()) as tx:
+        read = tx.get_payment(payment_id)
+    assert read is not None and read.late_captured_at is None

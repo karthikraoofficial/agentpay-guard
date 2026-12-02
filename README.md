@@ -65,7 +65,7 @@ Every Decision emits a `decision` trace span (Tenant, Outcome, primary Reason co
 To see traces in [Langfuse](https://langfuse.com) as well, set `AGENTPAY_LANGFUSE_PUBLIC_KEY` and `AGENTPAY_LANGFUSE_SECRET_KEY` in `.env` (and `AGENTPAY_LANGFUSE_HOST` for a region other than EU), then re-run the `docker compose --env-file .env ... up -d` step. The collector then also sends every trace, including each `model_gateway.complete` span with its model, tokens and cost, to Langfuse over OTLP with Basic auth (`infra/otel-collector.langfuse.yaml`). Langfuse takes only traces. The keys reach the collector by environment and never appear in its config. Without them, the collector only prints. The app itself doesn't read these keys.
 
 The API and worker also export metrics, one or more per runbook symptom (`core/ops_metrics.py`, #228). Like spans, they carry identifiers and codes only:
-- **Rail:** the last sweep's errors and lookups, Payments and Refunds unsettled past the sweep age, and whether the rail's circuit breaker is open.
+- **Rail:** the last sweep's errors and lookups, Payments and Refunds unsettled past the sweep age, Late captures (a Payment the rail captured after the Guard failed it, #344) in the last day, and whether the rail's circuit breaker is open.
 - **Model:** Intent check verdicts by `failure_cause`, where each dispute narrative came from, and model calls against the Model spend cap.
 - **Consent:** workflow events waiting in the outbox, by age, and Consent requests past expiry with no resolution.
 - **Decisions:** each new Decision's duration, by Outcome.
@@ -451,7 +451,7 @@ Results go to `~/agentpay-backups/backup.log` and `check.log`, and each run ping
 **Alerts** (ADR-0026). Three free services email when the hosted demo needs you. The wizard's last two stages set them up; signing up to each is yours to do.
 - **Uptime:** an UptimeRobot monitor checks `https://<AGENTPAY_API_HOST>/healthz` every 5 minutes from outside, and emails when it fails. That catches the VM reclaimed or down, and Caddy or the API down.
 - **Backup heartbeats:** two Healthchecks.io checks, a dead-man's switch for the cron jobs. `pg-backup.sh dump` pings `AGENTPAY_BACKUP_HEARTBEAT_URL` (period 1 day, grace 2 hours) and `check` pings `AGENTPAY_RESTORE_CHECK_HEARTBEAT_URL` (period 7 days, grace 6 hours) when they succeed, and its `/fail` when they fail. A failure, or a run that never happens, emails. A ping carries nothing but the request, and the URLs are secrets kept in the VM's `.env`. Unset, nothing is pinged.
-- **Metric alerts:** Grafana Cloud alert rules over the app's metrics (above), one or more per runbook symptom: the rail sweep failing or Payments unsettled, the breaker open, Intent checks unknown, narratives falling back, the Model spend cap reached, workflow events waiting or the worker silent, Consent requests stuck past expiry, and Decisions' p95 over 150 ms. Each email links to its runbook in `docs/runbooks/`.
+- **Metric alerts:** Grafana Cloud alert rules over the app's metrics (above), one or more per runbook symptom: the rail sweep failing or Payments unsettled, a Late capture, the breaker open, Intent checks unknown, narratives falling back, the Model spend cap reached, workflow events waiting or the worker silent, Consent requests stuck past expiry, and Decisions' p95 over 150 ms. Each email links to its runbook in `docs/runbooks/`.
 
 To restore a dump on the VM (one from the bucket: download it in the Oracle console, then `scp` it over):
 

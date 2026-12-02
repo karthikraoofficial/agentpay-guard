@@ -186,6 +186,10 @@ _Avoid_: Callback, notification, Tenant webhook (that one goes to a Tenant)
 Asking the rail how a Payment or Refund ended when no Rail webhook has said so after a while, and settling it the same way a webhook would. A Payment the rail has no Rail charge for is failed, never charged late; a Refund the rail never had is failed, so no money moved and it can be asked for again. A Refund the rail doesn't list while its payment says it was refunded stays pending, never failed. The Demo Tenant's Refunds on a real rail are asked about much sooner, because a visitor is watching (ADR-0024).
 _Avoid_: Retry, polling
 
+**Late capture**:
+The rail capturing money for a Payment the Guard had already failed, for instance by a Rail webhook that arrives after Reconciliation failed the Payment as missing. The Payment stays failed and its Decision stays Voided, since a settled Payment never reopens; the capture and the rail's payment id are kept, an operator is alerted, and the money is refunded at the rail (#344).
+_Avoid_: Reopened Payment, double charge
+
 **Mock settle**:
 A demo-only setting under which Reconciliation captures every debited mock Payment once it is old enough, so a hosted demo can dispute a captured Payment. It acts on mock-rail Payments only, and needs the mock rail reachable (ADR-0019, ADR-0033).
 _Avoid_: Fake capture, auto-capture

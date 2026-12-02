@@ -338,6 +338,7 @@ def test_each_worker_sweep_reports_its_metrics(
     assert telemetry.last("agentpay.sweep.errors") == 1
     assert telemetry.last("agentpay.payments.unsettled") == 1
     assert telemetry.last("agentpay.refunds.unsettled") == 0
+    assert telemetry.last("agentpay.payments.captured_after_failure") == 0  # #344
     swept = [
         m
         for m in telemetry.metrics
