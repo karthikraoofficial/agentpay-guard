@@ -42,7 +42,7 @@ The rail (Razorpay, or the mock rail on the hosted demo) is down, slow, rate-lim
   - Every rail call is keyed by our Payment or Refund id (ADR-0014, ADR-0024). A timeout leaves the Payment `scheduled` or the Refund `pending`, never `failed` by guess.
   - A Payment retried with the same Idempotency-Key asks the rail again. It finds the charge already made rather than making a second. A Refund retried with the same key returns the same `pending` Refund, and the sweep settles it.
 - **The sweep finishes the job.** Every `AGENTPAY_RECONCILE_INTERVAL_SECONDS`, it asks the rail about Payments and Refunds still unsettled after `AGENTPAY_RECONCILE_AFTER_SECONDS` (10 minutes):
-  - **The Demo Tenant's Refunds on a real rail** are asked about sooner, after `AGENTPAY_DEMO_REFUND_ASK_AFTER_SECONDS` (30 s), and an ask that fails counts as a sweep error (#337).
+  - **The Demo Tenant's Refunds on a real rail** are asked about sooner, after `AGENTPAY_DEMO_REFUND_ASK_AFTER_SECONDS` (30 s), and an ask that fails counts as a sweep error (#337). That includes a Refund whose refund call Razorpay never answered: it settles once Razorpay lists it, and is never failed early (#343).
   - **The rail answers:** the answer is applied as its webhook would be.
   - **The rail has no record and never answered for it:** the Payment is failed with `RAIL_CHARGE_MISSING` and its Decision Voided, never charged late (ADR-0016). A Refund is failed with `RAIL_REFUND_MISSING`, so no money moved and the Tenant can ask again.
   - **The rail answered once but can't find it now:** that's treated as a lookup fault and retried, never failed.

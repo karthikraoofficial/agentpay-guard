@@ -166,16 +166,44 @@ def test_one_on_the_mock_rail_waits_for_the_usual_age(hooked: Hooked) -> None:
     assert shown["status"] == "pending"
 
 
-def test_one_razorpay_never_answered_for_is_not_failed_early(
+def test_one_whose_refund_call_went_unanswered_settles_from_razorpays_list(
+    upi: Webhooks, rail: RazorpayRail, fake: FakeRazorpay
+) -> None:
+    """The refund call timed out, but Razorpay made the refund (#343)."""
+    payment, refund = pending_refund(upi, fake)
+    forget_rail_answer(upi, refund)
+    processed(fake)
+    upi.api.clock.advance(JUST_PAST)
+
+    result = soon(upi, rail, upi.tenant_id())
+
+    assert status(upi, payment) == "processed"
+    assert (result.checked, result.errors) == (1, 0)
+    with upi.api.store.transaction(upi.tenant_id()) as tx:
+        found = tx.lock_refund(RefundId(refund["refund_id"]))
+    assert found is not None and found.rail_refund_id is not None
+
+
+def test_one_razorpay_never_answered_for_nor_made_is_not_failed_early(
     upi: Webhooks, rail: RazorpayRail, fake: FakeRazorpay
 ) -> None:
     payment, refund = pending_refund(upi, fake)
     forget_rail_answer(upi, refund)
     fake.refunds.clear()  # Razorpay lists nothing: the ordinary sweep would fail it
+    for items in fake.payments.values():
+        for paid in items:
+            paid["amount_refunded"] = 0
     upi.api.clock.advance(JUST_PAST)
 
-    assert soon(upi, rail, upi.tenant_id()).checked == 0
-    assert (status(upi, payment), asks(fake)) == ("pending", 0)
+    result = soon(upi, rail, upi.tenant_id())
+
+    assert (result.checked, result.errors) == (1, 0)
+    assert (status(upi, payment), asks(fake)) == ("pending", 1)
+
+    upi.api.clock.advance(AGE)
+    soon(upi, rail, upi.tenant_id())
+    [shown] = upi.payment(payment["payment_id"]).json()["refunds"]
+    assert (shown["status"], shown["failure_code"]) == ("failed", "RAIL_REFUND_MISSING")
 
 
 @pytest.mark.parametrize(("unaccounted", "errors"), [(False, 0), (True, 1)])
