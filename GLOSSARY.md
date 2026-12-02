@@ -190,6 +190,10 @@ _Avoid_: Retry, polling
 The rail capturing money for a Payment the Guard had already failed, for instance by a Rail webhook that arrives after Reconciliation failed the Payment as missing. The Payment stays failed and its Decision stays Voided, since a settled Payment never reopens; the capture and the rail's payment id are kept, an operator is alerted, and the money is refunded at the rail (#344).
 _Avoid_: Reopened Payment, double charge
 
+**Unknown debit**:
+A card debit the Guard sent whose answer was lost (a timeout, a 5xx), so it can't tell whether money moved: the Payment stays scheduled, holds its amount in Spent this month, and is never sent again nor failed by the worker until the rail shows a payment (#331). After 72 hours an operator may fail it by hand with `fail-unknown-debit`, which checks the rail itself and keeps the operator's reason in the Audit record (#345, ADR-0037).
+_Avoid_: Lost payment, stuck debit
+
 **Mock settle**:
 A demo-only setting under which Reconciliation captures every debited mock Payment once it is old enough, so a hosted demo can dispute a captured Payment. It acts on mock-rail Payments only, and needs the mock rail reachable (ADR-0019, ADR-0033).
 _Avoid_: Fake capture, auto-capture

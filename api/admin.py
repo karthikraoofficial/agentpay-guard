@@ -19,15 +19,21 @@
   the Audit chain and checks every stored pack version against it, its recorded Policy
   pack and its Sign-off (core.pack_verify), then walks the chain. Exit 0 clean,
   1 different, 2 a recorded Policy pack can't be loaded, 3 no such Dispute.
+- `fail-unknown-debit <payment_id> --tenant <id> --reason <text>`: fails a Payment whose
+  card debit outcome has been unknown for at least 72 hours, once this command's own
+  lookup on the rail answers and shows no payment (core.unknown_debits, ADR-0037). The
+  reason goes in the Audit record only. Exit 0 failed, 1 refused (nothing changed),
+  3 no such Payment.
 """
 
 import argparse
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from sqlalchemy import create_engine
 
 from adapters.postgres.store import PostgresStore
+from adapters.rails import build_rails
 from adapters.system_clock import SystemClock
 from core.audit_inspection import replay_record as inspect_replay
 from core.audit_inspection import verify_tenant_chain
@@ -41,9 +47,12 @@ from core.domain.parties import (
     new_api_key,
     new_id,
 )
+from core.domain.payments import PaymentId
+from core.domain.rails import RailName
 from core.pack_verify import verify_pack
-from core.ports import Clock, TenantDirectory, TenantId, UnitOfWork
+from core.ports import Clock, PaymentRail, TenantDirectory, TenantId, UnitOfWork
 from core.settings import get_settings
+from core.unknown_debits import fail_unknown_debit
 
 Out = Callable[[str], None]
 
@@ -161,6 +170,28 @@ def verify_pack_command(
     return PACK_PROBLEM if report.pack_problems else IDENTICAL
 
 
+def fail_unknown_debit_command(
+    store: UnitOfWork,
+    rails: Mapping[RailName, PaymentRail],
+    tenant_id: TenantId,
+    payment_id: str,
+    reason: str,
+    clock: Clock,
+    out: Out,
+) -> int:
+    outcome = fail_unknown_debit(store, rails, tenant_id, PaymentId(payment_id), reason, clock)
+    out(outcome.message)
+    if outcome.refusal is None:
+        return IDENTICAL
+    return NOT_FOUND if outcome.refusal == "not_found" else DIFFERENT
+
+
+def _reason(value: str) -> str:
+    if not value.strip():
+        raise argparse.ArgumentTypeError("a reason is required")
+    return value
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m api.admin")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -183,6 +214,18 @@ def main(argv: list[str] | None = None) -> int:
     vp = commands.add_parser("verify-pack", help="check a Dispute's Evidence packs")
     vp.add_argument("dispute_id")
     vp.add_argument("--tenant", required=True)
+    fud = commands.add_parser(
+        "fail-unknown-debit",
+        help="fail a Payment whose card debit outcome has been unknown for 72 h (ADR-0037)",
+    )
+    fud.add_argument("payment_id")
+    fud.add_argument("--tenant", required=True)
+    fud.add_argument(
+        "--reason",
+        required=True,
+        type=_reason,
+        help="why, for the Audit record only: e.g. what the rail's support said",
+    )
     args = parser.parse_args(argv)
 
     settings = get_settings()
@@ -193,6 +236,16 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.command == "verify":
         return verify_chain(store, TenantId(args.tenant), print)
+    if args.command == "fail-unknown-debit":
+        return fail_unknown_debit_command(
+            store,
+            build_rails(settings, store),
+            TenantId(args.tenant),
+            args.payment_id,
+            args.reason,
+            SystemClock(),
+            print,
+        )
     if args.command == "verify-pack":
         return verify_pack_command(
             store, TenantId(args.tenant), args.dispute_id, settings.policy_packs_dir, print
