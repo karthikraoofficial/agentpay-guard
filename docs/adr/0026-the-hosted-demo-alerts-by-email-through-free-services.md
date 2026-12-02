@@ -30,6 +30,7 @@ The runbooks' other symptoms happen inside a running stack, so the uptime check 
   - sweep errors on every run for 3 minutes;
   - a Payment or Refund unsettled past the sweep age for 10 minutes;
   - the breaker open for 5 minutes;
+  - _(Added: #344)_ any Late capture (the rail captured a Payment the Guard had failed) in the last 24 hours, at once. Each stays recorded for good, so the gauge counts only the last day, and the alert clears by itself; the runbook's query lists every one;
   - over 20% of Intent checks unknown for timeout, error or unparseable over 15 minutes, out of at least 5;
   - any narrative fallback in an hour;
   - any capped model call in 15 minutes;

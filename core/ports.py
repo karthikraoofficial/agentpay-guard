@@ -678,6 +678,14 @@ class TenantDirectory(Protocol):
         sent to the rail counts from the Payer's collect, not from when it was made."""
         ...
 
+    def late_captures(
+        self, since: datetime, rail: RailName | None = None
+    ) -> list[tuple[TenantId, PaymentId]]:
+        """Failed Payments the rail reported a capture for at or after `since`, in every
+        Tenant, earliest first: the Late captures an operator is alerted on (#344). Only
+        those on `rail`, if given."""
+        ...
+
     def unapproved_payments(self, now: datetime) -> list[tuple[TenantId, PaymentId]]:
         """One-time UPI Payments still waiting for the Payer whose Payment window ended
         by `now`, in every Tenant, earliest first: what the window-end step fails."""

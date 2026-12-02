@@ -517,6 +517,8 @@ class PostgresTransaction:
                 debit_after=row["debit_after"],
                 upi_address=row["upi_address"],
                 debit_sent_at=row["debit_sent_at"],
+                late_captured_at=row["late_captured_at"],
+                late_capture_rail_payment_id=row["late_capture_rail_payment_id"],
                 updated_at=row["updated_at"],
             )
         ).rowcount
@@ -545,6 +547,8 @@ class PostgresTransaction:
             approve_by=row["approve_by"],
             upi_address=row["upi_address"],
             debit_sent_at=row["debit_sent_at"],
+            late_captured_at=row["late_captured_at"],
+            late_capture_rail_payment_id=row["late_capture_rail_payment_id"],
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )
@@ -1021,6 +1025,21 @@ class PostgresStore:
             rows = conn.execute(query).all()
         return [(TenantId(t), PaymentId(i)) for t, i in rows]
 
+    def late_captures(
+        self, since: datetime, rail: RailName | None = None
+    ) -> list[tuple[TenantId, PaymentId]]:
+        p = payments.c
+        query = (
+            select(p.tenant_id, p.payment_id)
+            .where(p.late_captured_at.is_not(None), p.late_captured_at >= since)
+            .order_by(p.late_captured_at, p.payment_id)
+        )
+        if rail is not None:
+            query = query.where(p.rail == rail)
+        with self._engine.connect() as conn:
+            rows = conn.execute(query).all()
+        return [(TenantId(t), PaymentId(i)) for t, i in rows]
+
     def unapproved_payments(self, now: datetime) -> list[tuple[TenantId, PaymentId]]:
         p = payments.c
         query = (
@@ -1411,6 +1430,8 @@ def _payment_row(payment: Payment) -> dict[str, object]:
         "approve_by": payment.approve_by,
         "upi_address": payment.upi_address,
         "debit_sent_at": payment.debit_sent_at,
+        "late_captured_at": payment.late_captured_at,
+        "late_capture_rail_payment_id": payment.late_capture_rail_payment_id,
         "created_at": payment.created_at,
         "updated_at": payment.updated_at,
     }

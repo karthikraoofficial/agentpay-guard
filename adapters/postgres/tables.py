@@ -296,6 +296,8 @@ payments = Table(
     Column("approve_by", DateTime(timezone=True), nullable=True),
     Column("upi_address", String, nullable=True),  # masked (non-negotiable 7)
     Column("debit_sent_at", DateTime(timezone=True), nullable=True),  # #331
+    Column("late_captured_at", DateTime(timezone=True), nullable=True),  # #344
+    Column("late_capture_rail_payment_id", String, nullable=True),  # #344
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
     ForeignKeyConstraint(

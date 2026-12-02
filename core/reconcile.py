@@ -46,6 +46,9 @@ log = logging.getLogger(__name__)
 RAIL_CHARGE_MISSING = "RAIL_CHARGE_MISSING"
 # The failure code of a Refund the rail has no refund for.
 RAIL_REFUND_MISSING = "RAIL_REFUND_MISSING"
+# How long a Late capture is counted for the alert (#344): it fires at once and clears by
+# itself a day later. The runbook's query lists every one, however old.
+LATE_CAPTURE_WINDOW = timedelta(hours=24)
 
 
 class SweepStore(UnitOfWork, TenantDirectory, Protocol):
@@ -59,6 +62,8 @@ class SweepResult:
     # Still scheduled or pending past the sweep age once the pass is done (#228).
     unsettled_payments: int = 0
     unsettled_refunds: int = 0
+    # Late captures in the last LATE_CAPTURE_WINDOW (#344): each needs a refund at the rail.
+    late_captures: int = 0
 
     def __add__(self, other: "SweepResult") -> "SweepResult":
         """Two rails' passes as one (ADR-0033), so the metrics count every rail."""
@@ -67,6 +72,7 @@ class SweepResult:
             errors=self.errors + other.errors,
             unsettled_payments=self.unsettled_payments + other.unsettled_payments,
             unsettled_refunds=self.unsettled_refunds + other.unsettled_refunds,
+            late_captures=self.late_captures + other.late_captures,
         )
 
 
@@ -132,6 +138,7 @@ def sweep(
         errors=errors + refunds.errors,
         unsettled_payments=len(store.scheduled_payments(created_before, now, on_rail)),
         unsettled_refunds=len(store.pending_refunds(created_before, on_rail)),
+        late_captures=len(store.late_captures(now - LATE_CAPTURE_WINDOW, on_rail)),
     )
 
 

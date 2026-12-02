@@ -8,6 +8,7 @@ The rail (Razorpay, or the mock rail on the hosted demo) is down, slow, rate-lim
   - **Rail: sweep lookups failing:** the reconciliation sweep reports errors on every run for 3 minutes.
   - **Rail: Payments or Refunds unsettled:** a Payment still scheduled, or a Refund still pending, past the sweep age for 10 minutes.
   - **Rail: circuit breaker open:** payments and refunds have answered `503 RAIL_UNAVAILABLE` for 5 minutes.
+  - **Rail: a Payment captured after it failed:** the rail captured money for a Payment the Guard had already failed, in the last 24 hours (#344). See "A Late capture" below; it clears by itself a day later, so act on the email.
 
   The uptime check doesn't fire for this: `/healthz` doesn't call the rail.
 - `POST /v1/payments` answers `202` with a Payment that stays `scheduled` with no `rail_payment_id`, and the API log has `rail unavailable for Payment …`. After a few of those in a row, payments and refunds answer `503 RAIL_UNAVAILABLE`, and the log has `rail breaker opened`:
@@ -72,6 +73,21 @@ The rail (Razorpay, or the mock rail on the hosted demo) is down, slow, rate-lim
 2. **Leave the Payments alone.** Don't mark them failed by hand: that skips the Audit record, the Void and the Tenant webhook. The sweep will settle them once the rail answers.
 3. **If a Tenant asks:** a `scheduled` Payment may still be captured. To stop it, the Tenant waits for it to settle, then refunds it. A Payment that fails returns its Monthly cap through the Void.
 4. **If the outage outlasts `AGENTPAY_RECONCILE_AFTER_SECONDS`:** Payments the rail never saw are failed by the sweep. Tell the Tenants affected to pay those Decisions again, if their Payment window is still open. Otherwise they need new Decisions.
+
+## A Late capture
+
+The rail reported a capture for a Payment the Guard had already failed (a webhook after the sweep failed it as missing, say). The Payment stays failed: a settled Payment never reopens, its Decision stays Voided, and its amount stays out of Spent this month. But money moved, with no Payment to show for it, so refund it at the rail (#344).
+
+1. List them, with the rail's id for the money that moved:
+
+   ```bash
+   psql -c "select tenant_id, payment_id, rail, late_capture_rail_payment_id, late_captured_at
+            from payments where late_captured_at is not null order by late_captured_at"
+   ```
+2. In Razorpay's Dashboard, find the payment by `late_capture_rail_payment_id` and refund it in full. A Dashboard refund carries none of our ids, so the Guard drops its webhook (ADR-0012), which is what you want here.
+3. Tell the Tenant: the Decision is still Voided, so the Agent pays it again if it should go through.
+
+The row keeps its `late_captured_at` after the refund, as a record. The alert counts only the last 24 hours, so it clears by itself.
 
 ## When it's over
 
