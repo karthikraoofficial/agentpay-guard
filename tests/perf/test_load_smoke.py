@@ -57,6 +57,8 @@ def test_the_runner_sets_up_sends_and_reports(served: tuple[str, PostgresStore])
     assert code == 0, text
     assert "p95" in text and "achieved" in text
     assert "allow" in text and "step_up" in text
+    assert "2 Audit chain(s) verified" in text and "4 Decision(s) replayed" in text
+    assert "every chain clean and every replay identical" in text
     assert "apg_test_" not in text  # keys are never printed
 
 
