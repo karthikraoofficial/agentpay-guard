@@ -2,26 +2,46 @@
 
     uv run python -m loadtest [--base-url http://127.0.0.1:8000] [--rate 500]
         [--duration 60] [--warmup 10] [--tenants 50] [--mandates <n>]
+        [--single-tenant-ceiling [--ceiling-steps 5,10,20,...] [--ceiling-step-seconds 10]]
 
 Makes its own load Tenants with test keys (through the admin command, so `.env` must name
 the database the API uses), sets each up over HTTP, then sends Decisions open-loop at
 `--rate` a second, spread over the Tenants' Mandates. Prints the setup, p50/p95/p99, the
 rate achieved, errors and outcomes. Exit 0 when p95 is under 150 ms with no errors, the rate
 was sent, every load Tenant's Audit chain verifies and a sample of its Decisions replays
-identical; 1 otherwise. Only a loopback base URL is accepted. Never run it against the
-hosted demo."""
+identical; 1 otherwise. With `--single-tenant-ceiling`, it then ramps one more load Tenant
+up step by step and reports the highest rate it holds, which never changes the exit code.
+Only a loopback base URL is accepted. Never run it against the hosted demo."""
 
 import argparse
 import asyncio
+import itertools
 import secrets
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable, Sequence
 
 import httpx
 
+from loadtest.ceiling import (
+    DEFAULT_STEP_SECONDS,
+    DEFAULT_STEPS,
+    STEP_WARMUP_SECONDS,
+    CeilingResult,
+    ceiling_mandates,
+    describe,
+    ramp,
+)
 from loadtest.integrity import Sampler, check_integrity
-from loadtest.runner import BUDGET_MS, check_local, run_open_loop, summarise, verdict
+from loadtest.runner import (
+    BUDGET_MS,
+    LoadResult,
+    check_local,
+    run_open_loop,
+    summarise,
+    verdict,
+)
 from loadtest.targets import (
+    Target,
     TenantFactory,
     admin_tenant,
     decision_body,
@@ -30,6 +50,7 @@ from loadtest.targets import (
 )
 
 Out = Callable[[str], None]
+Answer = tuple[int, str | None]
 
 
 async def load(
@@ -43,40 +64,67 @@ async def load(
     make_tenant: TenantFactory,
     out: Out,
     budget_ms: float = BUDGET_MS,
+    ceiling_steps: Sequence[float] | None = None,
+    ceiling_step_seconds: float = DEFAULT_STEP_SECONDS,
 ) -> int:
     check_local(base_url)
     run_id = secrets.token_hex(4)
     if mandates is None:
         mandates = mandates_needed(rate, warmup + duration, tenants)
     made = [make_tenant(f"load-{run_id}-{n}") for n in range(tenants)]
+    alone = make_tenant(f"load-{run_id}-ceiling") if ceiling_steps else None
     limits = httpx.Limits(max_connections=2_000, max_keepalive_connections=2_000)
     async with httpx.AsyncClient(base_url=base_url, timeout=30, limits=limits) as client:
         targets = await set_up(client, made, mandates)
+        alone_targets: list[Target] = []
+        if alone is not None and ceiling_steps:
+            needed = ceiling_mandates(ceiling_steps, ceiling_step_seconds, STEP_WARMUP_SECONDS)
+            alone_targets = await set_up(client, [alone], needed)
         packs: set[str] = set()
         reasons: Counter[str] = Counter()
         sampler = Sampler()
 
-        async def send(i: int) -> tuple[int, str | None]:
-            target = targets[i % len(targets)]
-            response = await client.post(
-                "/v1/decisions",
-                headers={
-                    "Authorization": f"Bearer {target.tenant.agent_key}",
-                    "Idempotency-Key": f"load-{run_id}-{i}",
-                },
-                json=decision_body(target, i),
-            )
-            if not response.is_success:
-                return response.status_code, None
-            body = response.json()
-            pack = body.get("policy_pack") or {}
-            packs.add(f"{pack.get('id', '?')}@{pack.get('version', '?')}")
-            reasons.update(body.get("reason_codes") or ())
-            sampler.offer(target.tenant, body.get("audit_record_id"))
-            return response.status_code, body.get("outcome")
+        def sender(on: list[Target], prefix: str) -> Callable[[int], Awaitable[Answer]]:
+            async def send(i: int) -> Answer:
+                target = on[i % len(on)]
+                response = await client.post(
+                    "/v1/decisions",
+                    headers={
+                        "Authorization": f"Bearer {target.tenant.agent_key}",
+                        "Idempotency-Key": f"{prefix}-{i}",
+                    },
+                    json=decision_body(target, i),
+                )
+                if not response.is_success:
+                    return response.status_code, None
+                body = response.json()
+                pack = body.get("policy_pack") or {}
+                packs.add(f"{pack.get('id', '?')}@{pack.get('version', '?')}")
+                if prefix == f"load-{run_id}":  # the main run's mix only
+                    reasons.update(body.get("reason_codes") or ())
+                sampler.offer(target.tenant, body.get("audit_record_id"))
+                return response.status_code, body.get("outcome")
 
-        samples = await run_open_loop(send, rate=rate, duration=duration, warmup=warmup)
-        integrity = await check_integrity(client, made, sampler.samples)
+            return send
+
+        samples = await run_open_loop(
+            sender(targets, f"load-{run_id}"), rate=rate, duration=duration, warmup=warmup
+        )
+        ceiling: CeilingResult | None = None
+        if alone is not None and ceiling_steps:
+
+            async def step(at: float) -> LoadResult:
+                done = await run_open_loop(
+                    sender(alone_targets, f"load-{run_id}-ceiling-{at:g}"),
+                    rate=at,
+                    duration=ceiling_step_seconds,
+                    warmup=STEP_WARMUP_SECONDS,
+                )
+                return summarise(done, target_rate=at)
+
+            ceiling = await ramp(step, ceiling_steps, budget_ms=budget_ms)
+        checked = made if alone is None else [*made, alone]
+        integrity = await check_integrity(client, checked, sampler.samples)
     result = summarise(samples, target_rate=rate)
     out(
         f"setup: {tenants} Tenant(s) x {mandates} Mandate(s), {rate:g}/s for {duration:g} s "
@@ -99,6 +147,9 @@ async def load(
         f"integrity: {integrity.chains_checked} Audit chain(s) verified "
         f"({integrity.records} records), {integrity.replays_checked} Decision(s) replayed"
     )
+    if ceiling is not None:
+        for line in describe(ceiling):
+            out(line)
     problems = verdict(result, budget_ms=budget_ms) + integrity.problems
     for problem in problems:
         out(f"FAIL: {problem}")
@@ -108,6 +159,16 @@ async def load(
             "clean and every replay identical"
         )
     return 1 if problems else 0
+
+
+def _rates(value: str) -> tuple[float, ...]:
+    try:
+        rates = tuple(float(v) for v in value.split(",") if v.strip())
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"rates must be numbers: {value}") from exc
+    if not rates or any(b <= a for a, b in itertools.pairwise(rates)):
+        raise argparse.ArgumentTypeError(f"rates must be increasing: {value}")
+    return rates
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -123,6 +184,18 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Mandates per Tenant (default: enough that Velocity doesn't step them up)",
     )
+    parser.add_argument(
+        "--single-tenant-ceiling",
+        action="store_true",
+        help="then ramp one more Tenant up and report the highest rate it holds (no pass/fail)",
+    )
+    parser.add_argument(
+        "--ceiling-steps",
+        type=_rates,
+        default=DEFAULT_STEPS,
+        help="the ramp's rates, increasing, comma-separated (default: 5,10,20,40,80,160,320)",
+    )
+    parser.add_argument("--ceiling-step-seconds", type=float, default=DEFAULT_STEP_SECONDS)
     args = parser.parse_args(argv)
     try:
         check_local(args.base_url)
@@ -139,6 +212,8 @@ def main(argv: list[str] | None = None) -> int:
             mandates=args.mandates,
             make_tenant=admin_tenant,
             out=print,
+            ceiling_steps=args.ceiling_steps if args.single_tenant_ceiling else None,
+            ceiling_step_seconds=args.ceiling_step_seconds,
         )
     )
 

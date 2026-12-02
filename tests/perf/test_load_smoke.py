@@ -50,6 +50,8 @@ def test_the_runner_sets_up_sends_and_reports(served: tuple[str, PostgresStore])
             make_tenant=make_tenant,
             out=lines.append,
             budget_ms=5_000,  # a smoke test, on a shared machine: the runner, not the server
+            ceiling_steps=(2, 4),
+            ceiling_step_seconds=1,
         )
     )
 
@@ -57,7 +59,8 @@ def test_the_runner_sets_up_sends_and_reports(served: tuple[str, PostgresStore])
     assert code == 0, text
     assert "p95" in text and "achieved" in text
     assert "allow" in text and "step_up" in text
-    assert "2 Audit chain(s) verified" in text and "4 Decision(s) replayed" in text
+    assert "3 Audit chain(s) verified" in text and "6 Decision(s) replayed" in text
+    assert "single-Tenant ceiling (no pass or fail): highest step held 4/s" in text
     assert "every chain clean and every replay identical" in text
     assert "apg_test_" not in text  # keys are never printed
 
