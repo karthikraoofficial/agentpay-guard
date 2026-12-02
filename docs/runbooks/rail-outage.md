@@ -55,7 +55,7 @@ The rail (Razorpay, or the mock rail on the hosted demo) is down, slow, rate-lim
              where status = 'scheduled' and rail_payment_id is null and debit_sent_at is not null"
     ```
 
-    Look the order up in Razorpay's Dashboard by its receipt (our Payment id). If it shows a payment, the next sweep settles ours. If it shows none, raise it with Razorpay and leave the Payment alone: it keeps holding the Mandate's limit, and the unsettled alert keeps firing.
+    Look the order up in Razorpay's Dashboard by its receipt (our Payment id). If it shows a payment, the next sweep settles ours. If it shows none, raise it with Razorpay and leave the Payment alone: it keeps holding the Mandate's limit, and the unsettled alert keeps firing. Once the debit is 72 hours old and Razorpay still shows nothing, fail it by hand (see "An Unknown debit" below).
   - **The rail errors:** that's logged and retried next interval.
 - **Rail webhooks are retried by Razorpay.** Each is acted on at most once, so a burst after an outage settles each Payment once.
 - **The circuit breaker fails fast (ADR-0025).**
@@ -70,7 +70,7 @@ The rail (Razorpay, or the mock rail on the hosted demo) is down, slow, rate-lim
    - **The rail itself:** check status.razorpay.com.
    - **Our keys:** Razorpay answers `401`/`403`. Check `AGENTPAY_RAZORPAY_KEY_ID` and `AGENTPAY_RAZORPAY_KEY_SECRET` in `.env`; only `rzp_test_` keys are accepted (ADR-0012).
    - **Rate limits:** Razorpay answers `429`. The sweep's interval sets the pace.
-2. **Leave the Payments alone.** Don't mark them failed by hand: that skips the Audit record, the Void and the Tenant webhook. The sweep will settle them once the rail answers.
+2. **Leave the Payments alone.** Don't mark them failed in the database: that skips the Audit record, the Void and the Tenant webhook. The sweep will settle them once the rail answers.
 3. **If a Tenant asks:** a `scheduled` Payment may still be captured. To stop it, the Tenant waits for it to settle, then refunds it. A Payment that fails returns its Monthly cap through the Void.
 4. **If the outage outlasts `AGENTPAY_RECONCILE_AFTER_SECONDS`:** Payments the rail never saw are failed by the sweep. Tell the Tenants affected to pay those Decisions again, if their Payment window is still open. Otherwise they need new Decisions.
 
@@ -88,6 +88,23 @@ The rail reported a capture for a Payment the Guard had already failed (a webhoo
 3. Tell the Tenant: the Decision is still Voided, so the Agent pays it again if it should go through.
 
 The row keeps its `late_captured_at` after the refund, as a record. The alert counts only the last 24 hours, so it clears by itself.
+
+## An Unknown debit
+
+A card debit whose answer was lost, still with no payment at Razorpay 72 hours after it was sent (#345, ADR-0037). List them with the query under "A card debit's answer was lost" above, then for each:
+
+1. Check the order in Razorpay's Dashboard by its receipt (our Payment id), and ask Razorpay's support if it's unclear. Note what they said.
+2. Fail it, on the VM from the repo root (locally, drop the `docker compose ... exec api` part):
+
+   ```bash
+   docker compose --env-file .env -f infra/docker-compose.yml -f infra/docker-compose.prod.yml \
+     exec api python -m api.admin fail-unknown-debit <payment_id> --tenant <tenant_id> \
+     --reason "Razorpay support: no payment for order <order_id> (ticket <n>)"
+   ```
+
+   It looks the Payment up on the rail itself, and refuses, changing nothing, if the debit is under 72 hours old, Razorpay shows any payment for it, or the lookup fails (exit 1), or there is no such Payment (exit 3). On exit 0 the Payment is `failed` with `OPERATOR_FAILED_UNKNOWN_DEBIT`, its Decision is Voided and the Tenant gets `payment.failed`. Running it again just says it's already settled.
+3. Run `verify --tenant <tenant_id>`: it stays clean. The reason is in the Payment's `payment` Audit record, and nowhere else: don't paste anything sensitive into it.
+4. Tell the Tenant: the Agent pays again if it should. If Razorpay captures it after all, that's a Late capture (above): refund it at the rail.
 
 ## When it's over
 

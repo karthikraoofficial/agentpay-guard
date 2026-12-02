@@ -78,9 +78,12 @@ class PaymentEvidence(_Frozen):
     rail: RailName
     rail_payment_id: str | None
     failure_code: str | None
+    # Only when an operator failed an unknown card debit by hand (#345, ADR-0037): why.
+    # Kept here, in the chain, and never in logs or metrics.
+    operator_reason: str | None = None
 
     @classmethod
-    def of(cls, payment: Payment) -> Self:
+    def of(cls, payment: Payment, operator_reason: str | None = None) -> Self:
         return cls(
             payment_id=payment.payment_id,
             status=payment.status,
@@ -88,7 +91,19 @@ class PaymentEvidence(_Frozen):
             rail=payment.rail,
             rail_payment_id=payment.rail_payment_id,
             failure_code=payment.failure_code,
+            operator_reason=operator_reason,
         )
+
+    @model_serializer(mode="wrap")
+    def _omit_no_reason(
+        self, handler: SerializerFunctionWrapHandler, info: SerializationInfo
+    ) -> dict[str, Any]:
+        """Leave the reason out when there is none, so every other payment record keeps
+        its exact byte format."""
+        data: dict[str, Any] = handler(self)
+        if data.get("operator_reason") is None:
+            data.pop("operator_reason", None)
+        return data
 
 
 class VoidEvidence(_Frozen):
