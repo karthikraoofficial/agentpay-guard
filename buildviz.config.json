@@ -200,6 +200,13 @@
       ]
     },
     {
+      "id": "loadtest",
+      "label": "loadtest (load runner)",
+      "phase": "3 Async & API",
+      "description": "A load test for the decision API, run by hand on the local stack. It talks to the API over HTTP only, so it imports nothing from the rest of the code.",
+      "cmd": "uv run ruff check loadtest && uv run python -m compileall -q loadtest"
+    },
+    {
       "id": "web",
       "label": "web (Next.js)",
       "phase": "3 Async & API",
@@ -219,7 +226,8 @@
         "workflows",
         "demo",
         "demo-runner",
-        "mcp"
+        "mcp",
+        "loadtest"
       ]
     },
     {
@@ -233,7 +241,8 @@
         "workflows",
         "demo",
         "demo-runner",
-        "mcp"
+        "mcp",
+        "loadtest"
       ],
       "timeoutSec": 600
     },
