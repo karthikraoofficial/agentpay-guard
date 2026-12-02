@@ -15,8 +15,10 @@ for and never answered for never reached it: it is failed, so the Tenant can try
 and no money moved. One the rail answered for but can't find is a lookup fault, retried.
 
 The Demo Tenant's Refunds on a real rail are also asked about much sooner (#337): the rail's
-refund webhook can be minutes late, and a visitor is watching. Only a Refund the rail has
-answered for is, so this can settle one but never fail one for being missing.
+refund webhook can be minutes late, and a visitor is watching. That includes a Refund whose
+refund call went unanswered (#343): the rail made it or it didn't, and its list says which.
+This early ask can settle a Refund but never fails one for being missing: not found is no
+news, and only the sweep above, at its usual age, fails one.
 """
 
 import logging
@@ -186,7 +188,8 @@ def _ask_demo_refunds(
     demo_tenant: TenantId,
 ) -> SweepResult:
     """Settle the Demo Tenant's real-rail Refunds that `_sweep_refunds` is too patient for,
-    if the rail has settled them. Still pending, or not found, is no news: try again."""
+    if the rail has settled them, whether or not it answered the refund call. Still pending,
+    or not found, is no news: try again."""
     swept = set(store.pending_refunds(swept_before, on_rail))
     checked = errors = 0
     for tenant_id, payment_id, refund_id in store.pending_refunds(created_before, on_rail):
@@ -197,7 +200,7 @@ def _ask_demo_refunds(
                 payment, refund = tx.get_payment(payment_id), tx.lock_refund(refund_id)
             if payment is None or refund is None:
                 raise LookupError(f"Refund {refund_id} of Payment {payment_id} is missing")
-            if payment.rail == "mock" or refund.rail_refund_id is None:
+            if payment.rail == "mock":
                 continue
             checked += 1
             answer = rail.get_refund(tenant_id, payment_id, payment.rail_payment_id, refund_id)
