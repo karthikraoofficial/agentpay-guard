@@ -913,6 +913,13 @@ class PostgresStore:
         with self._engine.begin() as conn:
             yield PostgresTransaction(conn, tenant_id)
 
+    @contextmanager
+    def _read(self) -> Iterator[Connection]:
+        """A read that ends in COMMIT, never `engine.connect()`: the ROLLBACK that ends a
+        `connect()` makes psycopg forget every statement prepared on the connection (ADR-0038)."""
+        with self._engine.begin() as conn:
+            yield conn
+
     def create_tenant(self, tenant_id: TenantId, name: str, created_at: datetime) -> None:
         with self._engine.begin() as conn:
             conn.execute(
@@ -945,7 +952,7 @@ class PostgresStore:
         return True
 
     def api_key(self, key_hash: str) -> ApiKeyGrant | None:
-        with self._engine.connect() as conn:
+        with self._read() as conn:
             row = conn.execute(
                 select(api_keys.c.tenant_id, api_keys.c.scopes).where(
                     api_keys.c.key_hash == key_hash
@@ -959,7 +966,7 @@ class PostgresStore:
         query = select(
             api_keys.c.tenant_id, api_keys.c.key_prefix, api_keys.c.scopes, api_keys.c.created_at
         ).where(api_keys.c.tenant_id == tenant_id, api_keys.c.key_hash == key_hash)
-        with self._engine.connect() as conn:
+        with self._read() as conn:
             row = conn.execute(query).one_or_none()
         if row is None:
             return None
@@ -972,13 +979,13 @@ class PostgresStore:
 
     def consent_link(self, token_hash: str) -> ConsentLink | None:
         query = select(consent_links).where(consent_links.c.token_hash == token_hash)
-        with self._engine.connect() as conn:
+        with self._read() as conn:
             row = conn.execute(query).mappings().one_or_none()
         return None if row is None else ConsentLink.model_validate(dict(row))
 
     def review_link(self, token_hash: str) -> ReviewLink | None:
         query = select(review_links).where(review_links.c.token_hash == token_hash)
-        with self._engine.connect() as conn:
+        with self._read() as conn:
             row = conn.execute(query).mappings().one_or_none()
         return None if row is None else _review_link(row)
 
@@ -1021,7 +1028,7 @@ class PostgresStore:
         )
         if rail is not None:
             query = query.where(p.rail == rail)
-        with self._engine.connect() as conn:
+        with self._read() as conn:
             rows = conn.execute(query).all()
         return [(TenantId(t), PaymentId(i)) for t, i in rows]
 
@@ -1036,7 +1043,7 @@ class PostgresStore:
         )
         if rail is not None:
             query = query.where(p.rail == rail)
-        with self._engine.connect() as conn:
+        with self._read() as conn:
             rows = conn.execute(query).all()
         return [(TenantId(t), PaymentId(i)) for t, i in rows]
 
@@ -1052,7 +1059,7 @@ class PostgresStore:
             )
             .order_by(p.approve_by, p.payment_id)
         )
-        with self._engine.connect() as conn:
+        with self._read() as conn:
             rows = conn.execute(query).all()
         return [(TenantId(t), PaymentId(i)) for t, i in rows]
 
@@ -1069,7 +1076,7 @@ class PostgresStore:
             query = query.join(
                 payments, (p.tenant_id == r.tenant_id) & (p.payment_id == r.payment_id)
             ).where(p.rail == rail)
-        with self._engine.connect() as conn:
+        with self._read() as conn:
             rows = conn.execute(query).all()
         return [(TenantId(t), PaymentId(p), RefundId(i)) for t, p, i in rows]
 
@@ -1088,7 +1095,7 @@ class PostgresStore:
         )
         if rail is not None:
             query = query.where(p.rail == rail)
-        with self._engine.connect() as conn:
+        with self._read() as conn:
             rows = conn.execute(query).all()
         return [(TenantId(t), PaymentId(i)) for t, i in rows]
 
@@ -1106,7 +1113,7 @@ class PostgresStore:
             .distinct()
             .order_by(p.payment_id)
         )
-        with self._engine.connect() as conn:
+        with self._read() as conn:
             rows = conn.execute(query).all()
         return [PaymentId(i) for (i,) in rows]
 
@@ -1124,7 +1131,7 @@ class PostgresStore:
             .distinct()
             .order_by(p.payment_id)
         )
-        with self._engine.connect() as conn:
+        with self._read() as conn:
             rows = conn.execute(query).all()
         return [PaymentId(i) for (i,) in rows]
 
@@ -1140,12 +1147,12 @@ class PostgresStore:
             .select_from(consent_requests)
             .where(r.expires_at < expired_before, ~resolved)
         )
-        with self._engine.connect() as conn:
+        with self._read() as conn:
             return int(conn.execute(query).scalar_one())
 
     def payment_tenant(self, payment_id: PaymentId) -> TenantId | None:
         query = select(payments.c.tenant_id).where(payments.c.payment_id == payment_id)
-        with self._engine.connect() as conn:
+        with self._read() as conn:
             found = conn.execute(query).scalars().all()
         # Payment ids are random, so two Tenants never share one; refuse to guess if they do.
         return TenantId(found[0]) if len(found) == 1 else None
@@ -1165,7 +1172,7 @@ class PostgresStore:
             .order_by(o.occurred_at, o.event_id)
             .limit(limit)
         )
-        with self._engine.connect() as conn:
+        with self._read() as conn:
             rows = conn.execute(query).mappings().all()
         return [
             DomainEvent(
