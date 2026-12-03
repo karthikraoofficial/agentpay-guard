@@ -31,7 +31,7 @@ services:
       - temporaldata:/home/temporal
 
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.165.0
+    image: otel/opentelemetry-collector-contrib:0.166.0
     # Langfuse (traces) is added only when its public key is set, and Grafana Cloud
     # (metrics, #228) only when its auth is. Keys reach the collector by environment and
     # are never written in its config.
