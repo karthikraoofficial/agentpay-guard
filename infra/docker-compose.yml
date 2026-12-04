@@ -6,7 +6,7 @@ name: agentpay-guard
 
 services:
   postgres:
-    image: postgres:18.7
+    image: postgres:19.0
     environment:
       POSTGRES_USER: agentpay
       POSTGRES_PASSWORD: agentpay # local only; never reuse outside this compose file
