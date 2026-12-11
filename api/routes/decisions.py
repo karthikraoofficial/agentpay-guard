@@ -51,7 +51,7 @@ from core.domain.voids import VoidVia, void_refusal
 from core.ops_metrics import DECISION_DURATION
 from core.policy.engine import decide
 from core.policy.pack import PolicyPack
-from core.ports import DomainEvent, Telemetry, TenantId, TenantTransaction
+from core.ports import DecisionHistory, DomainEvent, Telemetry, TenantId, TenantTransaction
 from core.tenant_events import consent_request_created
 from core.voids import record_void
 
@@ -170,6 +170,7 @@ def compute_signals(
     tx: TenantTransaction,
     body: AgentPaymentRequest,
     mandate: Mandate,
+    history: DecisionHistory,
     pack: PolicyPack,
     now: datetime,
     tenant: TenantId,
@@ -181,13 +182,11 @@ def compute_signals(
     mandate_id = mandate.mandate_id
     with telemetry.start_span("signals.compute", {"tenant_id": tenant}) as span:
         merchant_is_new = None
-        if pack.merchant_new is not None:
-            merchant_is_new = not tx.has_allowed_payment_to(mandate.payer_id, body.merchant.id)
+        if history.merchant_paid is not None:
+            merchant_is_new = not history.merchant_paid
             span.set_attribute("merchant_is_new", merchant_is_new)
-        velocity_count = None
-        if pack.velocity is not None:
-            window = timedelta(seconds=pack.velocity.window_seconds)
-            velocity_count = tx.count_decisions(mandate_id, now - window, now)
+        velocity_count = history.velocity_count
+        if velocity_count is not None:
             span.set_attribute("velocity_count", velocity_count)
         resolution: IntentResolution | None = None
         intent = None
@@ -230,13 +229,19 @@ def create_decision(
             raise ApiError(404, "MANDATE_NOT_FOUND", f"No Mandate {body.mandate_id}.")
         # Summed inside the Mandate lock, so parallel requests can't both spend the same
         # headroom. Only allowed Decisions count; pending step_ups don't.
-        spent = Money(
-            minor=tx.allowed_spend(mandate.mandate_id, *month_window(now)),
-            currency=mandate.currency,
+        # The month's spend, Velocity and the New merchant check in one statement.
+        history = tx.decision_history(
+            mandate.mandate_id,
+            month_window(now),
+            None
+            if pack.pack.velocity is None
+            else (now - timedelta(seconds=pack.pack.velocity.window_seconds), now),
+            None if pack.pack.merchant_new is None else (mandate.payer_id, body.merchant.id),
         )
+        spent = Money(minor=history.spent_minor, currency=mandate.currency)
         agent = tx.get_agent(body.agent_id)
         signals = compute_signals(
-            tx, body, mandate, pack.pack, now, tenant, telemetry, demo_tenant(settings)
+            tx, body, mandate, history, pack.pack, now, tenant, telemetry, demo_tenant(settings)
         )
         output = decide(body, mandate, agent, spent, signals, pack.pack, now)
         seq, prev_hash = tx.lock_chain_head()

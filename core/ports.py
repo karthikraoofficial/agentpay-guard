@@ -348,6 +348,14 @@ EventType = (
 DisputeSignal = Literal["regenerate", "closed"]
 
 
+class DecisionHistory(_Frozen):
+    """The answers of `TenantTransaction.decision_history`."""
+
+    spent_minor: int
+    velocity_count: int | None
+    merchant_paid: bool | None
+
+
 class DomainEvent(_Frozen):
     event_id: str
     tenant_id: TenantId
@@ -409,15 +417,20 @@ class TenantTransaction(Protocol):
         that were Voided."""
         ...
 
-    def has_allowed_payment_to(self, payer_id: PayerId, merchant_id: str) -> bool:
-        """Whether any of the Payer's Mandates has an allowed Decision for this merchant
-        that wasn't Voided: the New merchant Signal. Read without a lock (a race only adds
-        a step_up)."""
-        ...
-
-    def count_decisions(self, mandate_id: MandateId, after: datetime, until: datetime) -> int:
-        """Decisions on a Mandate, of any Outcome, decided in (after, until]: Velocity.
-        `until` is inclusive so earlier Decisions at the same instant count."""
+    def decision_history(
+        self,
+        mandate_id: MandateId,
+        month: tuple[datetime, datetime],
+        velocity: tuple[datetime, datetime] | None,
+        merchant: tuple[PayerId, str] | None,
+    ) -> DecisionHistory:
+        """What a Decision reads about past Decisions, in one round trip: the spend over
+        `month` ([start, end), as `allowed_spend`); when `velocity` is given, the Decisions
+        on the Mandate of any Outcome decided in (after, until], with `until` inclusive so
+        earlier Decisions at the same instant count (Velocity); and when `merchant` is
+        given as (Payer, merchant id), whether any of the Payer's Mandates has an allowed
+        Decision for that merchant that wasn't Voided (the New merchant Signal; read
+        without a lock, a race only adds a step_up). Parts not asked for come back None."""
         ...
 
     def add_payment(self, payment: Payment) -> None:

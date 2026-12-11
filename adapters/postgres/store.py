@@ -2,6 +2,7 @@ from collections.abc import Iterator
 from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
 from datetime import date, datetime
+from typing import Any
 
 from sqlalchemy import (
     ColumnElement,
@@ -12,6 +13,7 @@ from sqlalchemy import (
     and_,
     func,
     insert,
+    null,
     or_,
     select,
     tuple_,
@@ -79,6 +81,7 @@ from core.domain.voids import Void
 from core.domain.webhooks import WebhookEndpoint
 from core.ports import (
     ConsentBacklog,
+    DecisionHistory,
     DomainEvent,
     EventBus,
     TenantDirectory,
@@ -204,7 +207,9 @@ class PostgresTransaction:
             )
         )
 
-    def allowed_spend(self, mandate_id: MandateId, start: datetime, end: datetime) -> int:
+    def _spend_parts(self, mandate_id: MandateId, start: datetime, end: datetime) -> Select[Any]:
+        """One query for the minor units spent in [start, end): allowed Decisions plus
+        approved step_ups, each leaving out Voided ones and processed Refunds."""
         d, r, v = decisions.c, consent_resolutions.c, voids.c
         not_voided = ~(
             select(v.decision_id)
@@ -222,17 +227,15 @@ class PostgresTransaction:
             .scalar_subquery()
         )
         counted = func.coalesce(func.sum(d.amount_minor - refunded), 0)
-        allowed = self._conn.execute(
-            select(counted).where(
-                d.tenant_id == self._tenant_id,
-                d.mandate_id == mandate_id,
-                d.outcome == "allow",
-                d.decided_at >= start,
-                d.decided_at < end,
-                not_voided,
-            )
-        ).scalar_one()
-        approved = self._conn.execute(
+        allowed = select(counted).where(
+            d.tenant_id == self._tenant_id,
+            d.mandate_id == mandate_id,
+            d.outcome == "allow",
+            d.decided_at >= start,
+            d.decided_at < end,
+            not_voided,
+        )
+        approved = (
             select(counted)
             .select_from(
                 consent_resolutions.join(
@@ -247,11 +250,36 @@ class PostgresTransaction:
                 r.resolved_at < end,
                 not_voided,
             )
-        ).scalar_one()
-        return int(allowed) + int(approved)
+        )
+        return select(allowed.scalar_subquery() + approved.scalar_subquery())
 
-    def has_allowed_payment_to(self, payer_id: PayerId, merchant_id: str) -> bool:
-        query = (
+    def allowed_spend(self, mandate_id: MandateId, start: datetime, end: datetime) -> int:
+        return int(self._conn.execute(self._spend_parts(mandate_id, start, end)).scalar_one())
+
+    def decision_history(
+        self,
+        mandate_id: MandateId,
+        month: tuple[datetime, datetime],
+        velocity: tuple[datetime, datetime] | None,
+        merchant: tuple[PayerId, str] | None,
+    ) -> DecisionHistory:
+        # One statement for what used to be four; it reads the same rows.
+        columns: list[ColumnElement[Any]] = [
+            self._spend_parts(mandate_id, *month).scalar_subquery()
+        ]
+        columns.append(
+            select(func.count())
+            .where(
+                decisions.c.tenant_id == self._tenant_id,
+                decisions.c.mandate_id == mandate_id,
+                decisions.c.decided_at > velocity[0],
+                decisions.c.decided_at <= velocity[1],
+            )
+            .scalar_subquery()
+            if velocity is not None
+            else null()
+        )
+        columns.append(
             select(decisions.c.decision_id)
             .join(
                 mandates,
@@ -260,9 +288,9 @@ class PostgresTransaction:
             )
             .where(
                 decisions.c.tenant_id == self._tenant_id,
-                decisions.c.merchant_id == merchant_id,
+                decisions.c.merchant_id == merchant[1],
                 decisions.c.outcome == "allow",
-                mandates.c.payer_id == payer_id,
+                mandates.c.payer_id == merchant[0],
                 ~select(voids.c.decision_id)
                 .where(
                     voids.c.tenant_id == decisions.c.tenant_id,
@@ -270,20 +298,17 @@ class PostgresTransaction:
                 )
                 .exists(),
             )
-            .limit(1)
+            .exists()
+            if merchant is not None
+            else null()
         )
-        return self._conn.execute(query).first() is not None
-
-    def count_decisions(self, mandate_id: MandateId, after: datetime, until: datetime) -> int:
-        total = self._conn.execute(
-            select(func.count()).where(
-                decisions.c.tenant_id == self._tenant_id,
-                decisions.c.mandate_id == mandate_id,
-                decisions.c.decided_at > after,
-                decisions.c.decided_at <= until,
-            )
-        ).scalar_one()
-        return int(total)
+        row = self._conn.execute(select(*columns)).one()
+        spent, count, paid = row[0], row[1], row[2]
+        return DecisionHistory(
+            spent_minor=int(spent),
+            velocity_count=None if count is None else int(count),
+            merchant_paid=None if paid is None else bool(paid),
+        )
 
     def add_consent_request(self, consent: ConsentRequest) -> None:
         self._own(consent.tenant_id)
@@ -792,15 +817,16 @@ class PostgresTransaction:
         return [RailEvent.model_validate(dict(r)) for r in rows]
 
     def lock_chain_head(self) -> tuple[int, str]:
-        self._conn.execute(
-            pg_insert(tenant_chain_heads)
-            .values(tenant_id=self._tenant_id, seq=0, record_hash=ZERO_HASH)
-            .on_conflict_do_nothing(index_elements=["tenant_id"])
+        # One statement: insert the head if it is missing, or take the row lock by a no-op
+        # update, and return the row either way.
+        insert_head = pg_insert(tenant_chain_heads).values(
+            tenant_id=self._tenant_id, seq=0, record_hash=ZERO_HASH
         )
         row = self._conn.execute(
-            select(tenant_chain_heads.c.seq, tenant_chain_heads.c.record_hash)
-            .where(tenant_chain_heads.c.tenant_id == self._tenant_id)
-            .with_for_update()
+            insert_head.on_conflict_do_update(
+                index_elements=["tenant_id"],
+                set_={"tenant_id": insert_head.excluded.tenant_id},
+            ).returning(tenant_chain_heads.c.seq, tenant_chain_heads.c.record_hash)
         ).one()
         return int(row.seq), str(row.record_hash)
 
