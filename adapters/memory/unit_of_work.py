@@ -37,6 +37,7 @@ from core.domain.voids import Void
 from core.domain.webhooks import WebhookEndpoint
 from core.ports import (
     ConsentBacklog,
+    DecisionHistory,
     DomainEvent,
     EventBus,
     TenantDirectory,
@@ -302,21 +303,38 @@ class InMemoryTransaction:
         )
         return allowed + approved
 
-    def has_allowed_payment_to(self, payer_id: PayerId, merchant_id: str) -> bool:
+    def decision_history(
+        self,
+        mandate_id: MandateId,
+        month: tuple[datetime, datetime],
+        velocity: tuple[datetime, datetime] | None,
+        merchant: tuple[PayerId, str] | None,
+    ) -> DecisionHistory:
         mandates = self._data.mandates
-        return any(
-            d.outcome == "allow"
-            and d.merchant_id == merchant_id
-            and mandates[d.mandate_id].payer_id == payer_id
-            and d.decision_id not in self._data.voids
-            for d in self._data.decisions.values()
+        count = (
+            None
+            if velocity is None
+            else sum(
+                1
+                for d in self._data.decisions.values()
+                if d.mandate_id == mandate_id and velocity[0] < d.decided_at <= velocity[1]
+            )
         )
-
-    def count_decisions(self, mandate_id: MandateId, after: datetime, until: datetime) -> int:
-        return sum(
-            1
-            for d in self._data.decisions.values()
-            if d.mandate_id == mandate_id and after < d.decided_at <= until
+        paid = (
+            None
+            if merchant is None
+            else any(
+                d.outcome == "allow"
+                and d.merchant_id == merchant[1]
+                and mandates[d.mandate_id].payer_id == merchant[0]
+                and d.decision_id not in self._data.voids
+                for d in self._data.decisions.values()
+            )
+        )
+        return DecisionHistory(
+            spent_minor=self.allowed_spend(mandate_id, *month),
+            velocity_count=count,
+            merchant_paid=paid,
         )
 
     def add_payment(self, payment: Payment) -> None:
