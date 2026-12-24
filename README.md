@@ -163,8 +163,12 @@ Errors are `application/problem+json` with a stable `code`, such as `UNAUTHENTIC
 from agentpay_guard import Guard, Merchant, Money
 
 guard = Guard(api_key="apg_test_...", base_url="https://your-guard.example.com")
-result = guard.pay("cust-1001", Money(1250_00, "INR"), Merchant("m_1", "FreshMart", "5411"),
-                   instruction="Buy my usual groceries")
+result = guard.pay(
+    "cust-1001",
+    Money(1250_00, "INR"),
+    Merchant("m_1", "FreshMart", "5411"),
+    instruction="Buy my usual groceries",
+)
 print(result.status, result.reason_codes)  # paid | pending | declined | expired | blocked
 ```
 
