@@ -6,6 +6,7 @@ from typing import Annotated, Protocol
 from fastapi import Depends, Header, Request
 
 from api.errors import ApiError
+from api.rate_window import RateWindow
 from core.domain.parties import ApiKeyGrant, ApiKeyScope, hash_api_key
 from core.policy.packs import LoadedPack
 from core.ports import (
@@ -22,6 +23,7 @@ from core.ports import (
     TenantDirectory,
     TenantId,
     UnitOfWork,
+    WebhookSender,
     Workflow,
 )
 from core.rail_breaker import RailBreaker
@@ -162,6 +164,18 @@ def get_email_sender(request: Request) -> EmailSender:
     return sender
 
 
+def get_webhook_sender(request: Request) -> WebhookSender:
+    sender: WebhookSender = request.app.state.webhook_sender
+    return sender
+
+
+def get_ping_limit(request: Request) -> RateWindow:
+    limit: RateWindow = request.app.state.ping_limit
+    return limit
+
+
 SecretBoxDep = Annotated[SecretBox, Depends(get_secret_box)]
 EmailSenderDep = Annotated[EmailSender, Depends(get_email_sender)]
+WebhookSenderDep = Annotated[WebhookSender, Depends(get_webhook_sender)]
+PingLimitDep = Annotated[RateWindow, Depends(get_ping_limit)]
 IdemKey = Annotated[IdempotencyKey, Depends(idempotency_key)]

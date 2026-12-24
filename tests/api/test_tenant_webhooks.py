@@ -409,3 +409,115 @@ def test_retries_stop_exactly_a_day_after_the_event() -> None:
 
     assert len(sender.sent) == 2
     assert store.undelivered(10) == []
+
+
+# --- The test ping (#377) -------------------------------------------------------
+
+
+def _ping(hooks: Hooks, headers: dict[str, str] | None = None):  # type: ignore[no-untyped-def]
+    # The route sends through the same recording endpoint the relay tests use.
+    hooks.api.client.app.state.webhook_sender = hooks.sender  # type: ignore[attr-defined]
+    return hooks.api.post("/v1/webhook-endpoint/test", headers or hooks.tenant)
+
+
+def test_a_ping_is_signed_like_a_real_event_and_reports_the_answer(hooks: Hooks) -> None:
+    secret = hooks.register().json()["secret"]
+
+    response = _ping(hooks)
+
+    [(body, raw, headers)] = hooks.received()
+    assert response.status_code == 200
+    assert response.json()["delivered"] is True and response.json()["status"] == 200
+    assert response.json()["event_id"] == body["id"] == headers["X-AgentPay-Event-Id"]
+    assert body["type"] == "ping" and body["data"] == {}
+    assert verifies(raw, headers["X-AgentPay-Signature"], secret)
+
+
+def test_a_ping_never_reaches_the_outbox_and_is_not_sent_again(hooks: Hooks) -> None:
+    hooks.register()
+
+    _ping(hooks)
+    hooks.relay()
+
+    assert hooks.types() == ["ping"]
+
+
+def test_a_refusing_endpoint_is_reported_not_retried(hooks: Hooks) -> None:
+    hooks.register()
+    hooks.sender.status = 500
+
+    response = _ping(hooks)
+
+    assert response.status_code == 200
+    assert response.json()["delivered"] is False and response.json()["status"] == 500
+    assert len(hooks.received()) == 1
+
+
+def test_an_unreachable_endpoint_is_reported(hooks: Hooks) -> None:
+    hooks.register()
+    hooks.sender.unreachable = True
+
+    response = _ping(hooks)
+
+    assert response.status_code == 200
+    assert response.json()["delivered"] is False and response.json()["status"] is None
+    assert response.json()["error"] == "ConnectError"
+
+
+def test_pinging_without_an_endpoint_is_not_found_and_sends_nothing(hooks: Hooks) -> None:
+    assert_problem(_ping(hooks), 404, "WEBHOOK_ENDPOINT_NOT_FOUND")
+    assert hooks.sender.sent == []
+
+
+def test_an_agent_key_cannot_ping(hooks: Hooks) -> None:
+    hooks.register()
+
+    assert _ping(hooks, hooks.decide).status_code == 403
+    assert hooks.sender.sent == []
+
+
+def test_a_replayed_ping_returns_the_first_answer_and_sends_once(hooks: Hooks) -> None:
+    hooks.register()
+    hooks.api.client.app.state.webhook_sender = hooks.sender  # type: ignore[attr-defined]
+    headers = {**hooks.tenant, "Idempotency-Key": "ping-1"}
+
+    first = hooks.api.client.post("/v1/webhook-endpoint/test", headers=headers)
+    again = hooks.api.client.post("/v1/webhook-endpoint/test", headers=headers)
+
+    assert again.json() == first.json() and again.headers["Idempotent-Replayed"] == "true"
+    assert len(hooks.received()) == 1
+
+
+def test_pings_are_limited_per_tenant_and_the_limit_lifts(hooks: Hooks) -> None:
+    hooks.register()
+    answers = [_ping(hooks) for _ in range(6)]
+
+    assert [a.status_code for a in answers] == [200] * 5 + [429]
+    assert_problem(answers[5], 429, "RATE_LIMITED")
+    assert int(answers[5].headers["Retry-After"]) >= 1
+    assert len(hooks.received()) == 5
+
+    hooks.api.clock.advance(timedelta(seconds=61))
+
+    assert _ping(hooks).status_code == 200
+
+
+def test_another_tenants_pings_do_not_count_against_this_one(hooks: Hooks) -> None:
+    hooks.register()
+    for _ in range(5):
+        _ping(hooks)
+
+    other = hooks.api.new_tenant("other")
+    hooks.api.post("/v1/webhook-endpoint", other, {"url": "https://hooks.example/other"})
+
+    assert _ping(hooks, other).status_code == 200
+
+
+def test_a_ping_with_no_encryption_key_is_not_configured(hooks: Hooks) -> None:
+    hooks.register()
+    hooks.api.use_settings(make_settings(webhook_encryption_key=None))
+    hooks.api.client.app.state.webhook_sender = hooks.sender  # type: ignore[attr-defined]
+
+    response = hooks.api.post("/v1/webhook-endpoint/test", hooks.tenant)
+
+    assert_problem(response, 503, "WEBHOOKS_NOT_CONFIGURED")

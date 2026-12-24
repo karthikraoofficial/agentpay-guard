@@ -16,6 +16,10 @@ _Avoid_: User, customer, end user
 A piece of AI software, registered with a Tenant, that asks to make payments for a Payer.
 _Avoid_: Bot, assistant
 
+**External ref**:
+The Tenant's own ID for a Payer or an Agent, optional and unique per Tenant, so the Tenant can look one up without keeping a table of our IDs. Posting a Payer or Agent whose External ref we already hold returns that one, or `409 EXTERNAL_REF_CONFLICT` if the other details differ.
+_Avoid_: Customer ID, reference ID
+
 **API key scope**:
 What a Tenant's API key may do: decide (Agent traffic), consent (resolving Consent requests) or manage (granting Mandates and registering or switching Agents and Payers). An Agent is only ever given a decide key. Any key can read its own scopes from `GET /v1/api-keys/self`.
 _Avoid_: Role, permission
@@ -339,6 +343,10 @@ _Avoid_: Test case, fixture, sample
 **Eval report**:
 The published numbers of one run over every Golden case: case counts per file and scenario, false-allow, false-block, wrong Reason codes and the step-up rate. It holds only numbers every machine reproduces, so latency is left out, and CI fails when the committed copy is out of date.
 _Avoid_: Scorecard (that is the page that shows it), eval results, metrics
+
+**Load report**:
+The committed record of the load runner's real runs (`loadtest/report.json`, rendered to `loadtest/report.md` and the README's throughput line), each with the setup it was measured on: Tenants, API workers, database pool, CPUs, Policy pack. Numbers of one machine at one time. The target is 500 Decisions/s over about 50 Tenants with p95 under 150 ms; the report keeps a failed run beside the highest rate held, never lowering the bar (ADR-0040).
+_Avoid_: Benchmark, performance test
 
 **Model comparison**:
 A hand-run scoring of each model job's live eval (the Intent check and the dispute narrative) on several Claude models, three passes each, with the production prompt, effort and timeout. A case counts as right only if every pass got it right. Its committed report (`evals/model_comparison.md`) is what a choice of model cites. It costs money, so it never runs in CI and no staleness check covers it.

@@ -45,6 +45,9 @@ TenantEventType = Literal[
     "refund.failed",
 ]
 TENANT_EVENT_TYPES: frozenset[str] = frozenset(get_args(TenantEventType))
+# Sent only by `POST /v1/webhook-endpoint/test`, straight to the endpoint: never through the
+# outbox, so it is not one of the events above and is never retried (#377).
+PING_EVENT_TYPE = "ping"
 
 # Delivery is at least once: a failed send is retried with backoff, doubling from 30 s up
 # to an hour, until a day after the event, then given up.

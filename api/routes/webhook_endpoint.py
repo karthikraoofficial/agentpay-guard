@@ -2,19 +2,34 @@
 (manage scope). The secret is returned once, by the request that makes it, and is stored
 only encrypted (ADR-0015): an idempotent replay returns `secret: null`."""
 
-from datetime import datetime
+import secrets
+import time
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Request, Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 
-from api.deps import ClockDep, IdemKey, ManageTenant, SecretBoxDep, StoreDep
+from api.deps import (
+    ClockDep,
+    IdemKey,
+    ManageTenant,
+    PingLimitDep,
+    SecretBoxDep,
+    StoreDep,
+    WebhookSenderDep,
+)
 from api.errors import ApiError
 from api.idempotency import request_hash, run_idempotent
 from core.domain.decisions import decision_time
 from core.domain.webhooks import WebhookEndpoint, is_https_url, new_signing_secret
-from core.ports import SecretBox, TenantId, TenantTransaction
+from core.ports import SecretBox, TenantId, TenantTransaction, WebhookUnreachable
+from core.tenant_webhooks import TenantWebhooks
 
 router = APIRouter(prefix="/v1/webhook-endpoint", tags=["webhooks"])
+
+# How often a Tenant may ping its endpoint: this many in this window, in each API process.
+PINGS_PER_WINDOW = 5
+PING_WINDOW = timedelta(seconds=60)
 
 
 class EndpointBody(BaseModel):
@@ -110,6 +125,65 @@ def rotate_secret(
         return run_idempotent(
             tx, key, request_hash(request, None), clock, write, kept_as=_without_secret
         )
+
+
+class PingOut(BaseModel):
+    event_id: str
+    delivered: bool  # the endpoint answered with a 2xx
+    status: int | None  # the endpoint's HTTP status; None if it couldn't be reached
+    latency_ms: int
+    error: str | None = None  # what stopped the send, when status is None
+
+
+@router.post("/test", response_model=PingOut)
+def ping_endpoint(
+    request: Request,
+    tenant: ManageTenant,
+    store: StoreDep,
+    clock: ClockDep,
+    box: SecretBoxDep,
+    sender: WebhookSenderDep,
+    limit: PingLimitDep,
+    key: IdemKey,
+) -> Response:
+    """Send a signed `ping` event to the Tenant's endpoint now and report how it answered,
+    so a Tenant can check its receiver verifies signatures before real events arrive. It
+    goes straight to the endpoint, never through the outbox, and is never retried."""
+
+    def write(now: datetime) -> tuple[int, PingOut]:
+        endpoint = _registered(tx)
+        wait = limit.take(tenant, now)
+        if wait is not None:
+            raise ApiError(
+                429,
+                "RATE_LIMITED",
+                "Too many test pings; try again shortly.",
+                headers={"Retry-After": str(wait)},
+            )
+        event_id = f"evt_ping_{secrets.token_urlsafe(12)}"
+        started = time.monotonic()
+        status: int | None = None
+        error: str | None = None
+        try:
+            status = TenantWebhooks(store, box, sender, clock).ping(endpoint, event_id)
+        except WebhookUnreachable as exc:
+            error = str(exc)
+        except RuntimeError:
+            raise ApiError(
+                503,
+                "WEBHOOKS_NOT_CONFIGURED",
+                "Tenant webhooks are off: the server has no AGENTPAY_WEBHOOK_ENCRYPTION_KEY.",
+            ) from None
+        return 200, PingOut(
+            event_id=event_id,
+            delivered=status is not None and 200 <= status < 300,
+            status=status,
+            latency_ms=round((time.monotonic() - started) * 1000),
+            error=error,
+        )
+
+    with store.transaction(tenant) as tx:
+        return run_idempotent(tx, key, request_hash(request, None), clock, write)
 
 
 def _endpoint(tenant: TenantId, url: str, ciphertext: str, at: datetime) -> WebhookEndpoint:

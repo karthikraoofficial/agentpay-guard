@@ -17,8 +17,10 @@ from adapters.postgres.store import PostgresStore
 from adapters.rails import build_card_checkout, build_rails
 from adapters.system_clock import SystemClock
 from adapters.webhooks.secret_box import secret_box as build_secret_box
+from adapters.webhooks.sender import HttpWebhookSender
 from api import errors
 from api.deps import Store
+from api.rate_window import RateWindow
 from api.routes import (
     api_keys,
     audit,
@@ -36,6 +38,7 @@ from api.routes import (
     review_links,
     webhook_endpoint,
 )
+from api.routes.webhook_endpoint import PING_WINDOW, PINGS_PER_WINDOW
 from core.demo_switches import SwitchedRail
 from core.domain.parties import TenantId
 from core.domain.rails import RailName
@@ -49,6 +52,7 @@ from core.ports import (
     PaymentRail,
     SecretBox,
     Telemetry,
+    WebhookSender,
     Workflow,
 )
 from core.rail_breaker import RailBreaker
@@ -75,6 +79,7 @@ def create_app(
     rails: Mapping[RailName, PaymentRail] | None = None,
     secret_box: SecretBox | None = None,
     email_sender: EmailSender | None = None,
+    webhook_sender: WebhookSender | None = None,
     card_checkout: CardCheckout | None = None,
 ) -> FastAPI:
     """Build the app from explicit settings, so tests need no global state. Without a
@@ -111,6 +116,9 @@ def create_app(
     app.state.workflow = workflow or TemporalWorkflow.from_settings(settings)
     app.state.secret_box = secret_box or build_secret_box(settings)
     app.state.email_sender = email_sender or build_email_sender(settings)
+    # Only the webhook test ping sends from the API; real events go from the worker's relay.
+    app.state.webhook_sender = webhook_sender or HttpWebhookSender()
+    app.state.ping_limit = RateWindow(PINGS_PER_WINDOW, PING_WINDOW)
     app.state.card_checkout = card_checkout or build_card_checkout(settings)
     reached: dict[RailName, PaymentRail] = dict(
         rails or ({settings.rail: rail} if rail else build_rails(settings, app.state.store))
