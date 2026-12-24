@@ -14,7 +14,7 @@ from core.domain.canonical_json import canonical_json
 from core.domain.decisions import LineItem, Merchant
 from core.domain.mandates import MandateId
 from core.domain.money import Money
-from core.domain.parties import AgentId, TenantId
+from core.domain.parties import AgentId, ExternalRef, TenantId
 
 IntentId = NewType("IntentId", str)
 IntentVerdict = Literal["match", "mismatch", "unknown"]
@@ -82,9 +82,19 @@ class IntentCreate(IntentContent):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    mandate_id: MandateId
+    # Exactly one names the Mandate: its id, or the company's ref for the Payer (#376).
+    mandate_id: MandateId | None = None
+    payer_ref: ExternalRef | None = None
     # May be left out by a key bound to one Agent (#375); the API fills it in.
     agent_id: AgentId | None = None
 
+    @model_validator(mode="after")
+    def _one_mandate_name(self) -> Self:
+        if (self.mandate_id is None) == (self.payer_ref is None):
+            raise ValueError("send exactly one of mandate_id and payer_ref")
+        return self
+
     def content(self) -> IntentContent:
-        return IntentContent.model_validate(self.model_dump(exclude={"mandate_id", "agent_id"}))
+        return IntentContent.model_validate(
+            self.model_dump(exclude={"mandate_id", "payer_ref", "agent_id"})
+        )

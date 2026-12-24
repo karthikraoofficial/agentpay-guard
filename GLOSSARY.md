@@ -17,7 +17,7 @@ A piece of AI software, registered with a Tenant, that asks to make payments for
 _Avoid_: Bot, assistant
 
 **External ref**:
-The Tenant's own ID for a Payer or an Agent, optional and unique per Tenant, so the Tenant can look one up without keeping a table of our IDs. Posting a Payer or Agent whose External ref we already hold returns that one, or `409 EXTERNAL_REF_CONFLICT` if the other details differ.
+The Tenant's own ID for a Payer or an Agent, optional and unique per Tenant, so the Tenant can look one up without keeping a table of our IDs. Posting a Payer or Agent whose External ref we already hold returns that one, or `409 EXTERNAL_REF_CONFLICT` if the other details differ. A Decision or Intent request can send a Payer's External ref as `payer_ref` instead of a `mandate_id`; the server then picks the Payer's one active Mandate that lists the Agent in the request's currency, and refuses with `MANDATE_NOT_FOUND` or `MANDATE_AMBIGUOUS` rather than guess (ADR-0042).
 _Avoid_: Customer ID, reference ID
 
 **API key scope**:
