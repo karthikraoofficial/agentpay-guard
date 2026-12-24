@@ -95,8 +95,8 @@ Send a key as `Authorization: Bearer apg_test_…` on every call, and an `Idempo
 | Endpoint | Scope | Does |
 | --- | --- | --- |
 | `GET /v1/api-keys/self` | any | The key that signed the request: `{tenant_id, key_prefix, scopes, created_at}`, never the secret. `key_prefix` is the key's first 16 characters, so you can tell which key you handed out. Check an Agent's key holds only `decide` |
-| `POST /v1/payers`, `GET /v1/payers/{id}` | manage / any | Register and fetch a Payer. `contact_ref` must be a token you can resolve, not a raw email or phone number. |
-| `POST /v1/agents`, `GET /v1/agents/{id}` | manage / any | Register and fetch an Agent |
+| `POST /v1/payers`, `GET /v1/payers/{id}`, `GET /v1/payers?external_ref=` | manage / any | Register and fetch a Payer, by our id or by your own `external_ref` (optional, unique per Tenant, trimmed, up to 200 characters). `contact_ref` must be a token you can resolve, not a raw email or phone number. Posting an `external_ref` we already hold returns that Payer with `200`, or `409 EXTERNAL_REF_CONFLICT` if the name or `contact_ref` differ; two parallel first posts of one ref can make one of them fail with `500` and nothing stored, so retry it |
+| `POST /v1/agents`, `GET /v1/agents/{id}`, `GET /v1/agents?external_ref=` | manage / any | Register and fetch an Agent, the same way: an `external_ref` we already hold returns that Agent (with its current status) with `200`, or `409 EXTERNAL_REF_CONFLICT` if the name differs |
 | `POST /v1/agents/{id}/disable`, `/enable` | manage | Stop an Agent under every Mandate, or let it act again |
 | `POST /v1/mandates`, `GET /v1/mandates/{id}` | manage / any | Record a Payer's Mandate (Agents, caps, MCCs, validity of at most a year, Consent evidence, and optionally the Rail token its Payments will charge: refs and a masked display only, INR for Razorpay, and an `instrument_kind` of `card` (the default) or `upi_once`) and read it back with its current status |
 | `GET /v1/mandates?payer_id=…` | any | List a Payer's Mandates, newest first. Pass `next_cursor` back as `cursor` |

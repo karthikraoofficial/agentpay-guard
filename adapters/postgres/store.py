@@ -113,6 +113,22 @@ class PostgresTransaction:
         ).one_or_none()
         return None if row is None else Payer.model_validate(row._asdict())
 
+    def find_payer_by_external_ref(self, external_ref: str) -> Payer | None:
+        row = self._conn.execute(
+            select(payers).where(
+                payers.c.tenant_id == self._tenant_id, payers.c.external_ref == external_ref
+            )
+        ).one_or_none()
+        return None if row is None else Payer.model_validate(row._asdict())
+
+    def find_agent_by_external_ref(self, external_ref: str) -> Agent | None:
+        row = self._conn.execute(
+            select(agents).where(
+                agents.c.tenant_id == self._tenant_id, agents.c.external_ref == external_ref
+            )
+        ).one_or_none()
+        return None if row is None else Agent.model_validate(row._asdict())
+
     def add_agent(self, agent: Agent) -> None:
         self._own(agent.tenant_id)
         self._conn.execute(insert(agents).values(**agent.model_dump()))

@@ -39,6 +39,11 @@ ContactRef = Annotated[
 ]
 
 
+# The company's own ID for a Payer or Agent, unique per Tenant (#374): lets an integrator look
+# one up without keeping a table of ours.
+ExternalRef = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
 class _Frozen(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -49,6 +54,7 @@ class Payer(_Frozen):
     display_name: Name
     contact_ref: ContactRef
     created_at: datetime
+    external_ref: ExternalRef | None = None
 
 
 class Agent(_Frozen):
@@ -57,6 +63,7 @@ class Agent(_Frozen):
     name: Name
     status: AgentStatus
     created_at: datetime
+    external_ref: ExternalRef | None = None
 
 
 class ApiKeyGrant(_Frozen):

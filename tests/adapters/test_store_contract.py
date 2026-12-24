@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import create_engine
+from sqlalchemy.exc import IntegrityError
 
 from adapters.memory.unit_of_work import InMemoryUnitOfWork
 from adapters.postgres.store import PostgresStore
@@ -130,3 +131,37 @@ def test_an_event_published_in_a_failed_transaction_is_not_stored(
         raise RuntimeError("fail after publishing")
 
     assert [e for e in store.undelivered(100_000) if e.tenant_id == tenant] == []
+
+
+def test_a_payer_is_found_by_its_external_ref_in_its_own_tenant_only(
+    store: InMemoryUnitOfWork | PostgresStore,
+) -> None:
+    mine, theirs = _tenant(store, "ref_mine"), _tenant(store, "ref_theirs")
+    payer = _payer(mine, "pay_ref").model_copy(update={"external_ref": "cust-1"})
+    with store.transaction(mine) as tx:
+        tx.add_payer(payer)
+
+    with store.transaction(mine) as tx:
+        assert tx.find_payer_by_external_ref("cust-1") == payer
+        assert tx.find_payer_by_external_ref("cust-2") is None
+    with store.transaction(theirs) as tx:
+        assert tx.find_payer_by_external_ref("cust-1") is None
+
+
+def test_postgres_refuses_a_second_payer_with_the_same_external_ref(
+    migrated_database_url: str,
+) -> None:
+    store = PostgresStore(create_engine(migrated_database_url))
+    tenant = _tenant(store, "ref_unique")
+    first = _payer(tenant, "pay_one").model_copy(update={"external_ref": "dup"})
+    second = _payer(tenant, "pay_two").model_copy(update={"external_ref": "dup"})
+    with store.transaction(tenant) as tx:
+        tx.add_payer(first)
+
+    with pytest.raises(IntegrityError), store.transaction(tenant) as tx:
+        tx.add_payer(second)
+
+    # Payers with no ref never collide.
+    with store.transaction(tenant) as tx:
+        tx.add_payer(_payer(tenant, "pay_a"))
+        tx.add_payer(_payer(tenant, "pay_b"))
