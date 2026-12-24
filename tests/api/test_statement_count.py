@@ -13,9 +13,11 @@ from tests.api.conftest import NOW, Api, MovableClock
 from tests.api.test_decisions import Pay
 from tests.conftest import make_settings
 
-# The ceiling for each outcome. Lower it when a Decision gets cheaper; never raise it.
-ALLOW_STATEMENTS = 11
-STEP_UP_STATEMENTS = 14
+# The ceiling for each outcome. Lower it when a Decision gets cheaper; never raise it
+# without a reason. #385 raised both by one: the per-Tenant rate limit counts each request
+# in its own short transaction (ADR-0041), one upsert.
+ALLOW_STATEMENTS = 12
+STEP_UP_STATEMENTS = 15
 
 
 class Counter:

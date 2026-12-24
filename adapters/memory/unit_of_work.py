@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
+from core.decision_rate import KEEP_WINDOWS
 from core.domain.audit import ZERO_HASH, SealedAuditRecord, StoredAuditRow
 from core.domain.consent import (
     ConsentLink,
@@ -70,6 +71,7 @@ class _TenantData:
     review_links: dict[str, ReviewLink] = field(default_factory=dict)
     refunds: dict[RefundId, Refund] = field(default_factory=dict)
     demo_controls: list[DemoControl] = field(default_factory=list)
+    decision_windows: dict[int, int] = field(default_factory=dict)
 
     def copy(self) -> "_TenantData":
         return _TenantData(
@@ -93,6 +95,7 @@ class _TenantData:
             dict(self.review_links),
             dict(self.refunds),
             list(self.demo_controls),
+            dict(self.decision_windows),
         )
 
 
@@ -477,6 +480,14 @@ class InMemoryTransaction:
         self._data.consents[resolution.decision_id] = consent.model_copy(
             update={"resolution": resolution}
         )
+
+    def count_decision_request(self, window: int) -> int:
+        counts = self._data.decision_windows
+        counts[window] = counts.get(window, 0) + 1
+        if counts[window] == 1:
+            for old in [w for w in counts if w < window - KEEP_WINDOWS]:
+                del counts[old]
+        return counts[window]
 
     def lock_chain_head(self) -> tuple[int, str]:
         return self._data.head

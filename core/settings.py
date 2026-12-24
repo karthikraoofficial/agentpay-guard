@@ -130,6 +130,10 @@ class Settings(BaseSettings):
     # `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
     # Without it no webhook endpoint can be registered and no Tenant webhook is sent.
     webhook_encryption_key: SecretStr | None = None
+    # How many Decisions one Tenant may ask for in a UTC minute, counted in Postgres so it
+    # holds across API workers (#385). A safety net far above ordinary use, not a throttle;
+    # the hosted demo sets it lower. Past it, POST /v1/decisions answers 429 RATE_LIMITED.
+    decision_rate_limit_per_minute: int = Field(default=60_000, ge=1)
     # Email, for the Console's sign-in links (#383). Without a mail server every send is
     # refused, and the app still starts. A server needs a From address.
     smtp_host: str | None = None

@@ -148,7 +148,9 @@ Repeating a write with the same `Idempotency-Key` is safe for 24 hours:
 
 Keys are per Tenant.
 
-Errors are `application/problem+json` with a stable `code`, such as `UNAUTHENTICATED`, `INSUFFICIENT_SCOPE`, `IDEMPOTENCY_KEY_MISSING` or `VALIDATION_FAILED`. An ID that belongs to another Tenant returns 404.
+Each Tenant may ask for `AGENTPAY_DECISION_RATE_LIMIT_PER_MINUTE` Decisions in a UTC minute (60,000 by default, far above ordinary use; a hosted deployment sets it lower). Past it, `POST /v1/decisions` answers `429 RATE_LIMITED` with `Retry-After` (the seconds to the next minute), writes no Decision and no Audit record, and leaves the `Idempotency-Key` free to retry. The count is kept in Postgres, so it holds across API workers; it is a fixed window, so up to twice the limit can pass across a minute's edge, and replays count (ADR-0041).
+
+Errors are `application/problem+json` with a stable `code`, such as `UNAUTHENTICATED`, `INSUFFICIENT_SCOPE`, `IDEMPOTENCY_KEY_MISSING`, `RATE_LIMITED` or `VALIDATION_FAILED`. An ID that belongs to another Tenant returns 404.
 
 ## Connecting an MCP host
 

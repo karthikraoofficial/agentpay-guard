@@ -11,6 +11,7 @@ from sqlalchemy import (
     RowMapping,
     Select,
     and_,
+    delete,
     func,
     insert,
     null,
@@ -28,6 +29,7 @@ from adapters.postgres.tables import (
     consent_links,
     consent_requests,
     consent_resolutions,
+    decision_windows,
     decisions,
     demo_controls,
     disputes,
@@ -47,6 +49,7 @@ from adapters.postgres.tables import (
     voids,
     webhook_endpoints,
 )
+from core.decision_rate import KEEP_WINDOWS
 from core.domain.audit import ZERO_HASH, SealedAuditRecord, StoredAuditRow, unseal
 from core.domain.consent import (
     Attestation,
@@ -831,6 +834,25 @@ class PostgresTransaction:
             .order_by(rail_events.c.received_at, rail_events.c.event_id)
         ).mappings()
         return [RailEvent.model_validate(dict(r)) for r in rows]
+
+    def count_decision_request(self, window: int) -> int:
+        counted = pg_insert(decision_windows).values(
+            tenant_id=self._tenant_id, window=window, count=1
+        )
+        count = self._conn.execute(
+            counted.on_conflict_do_update(
+                index_elements=["tenant_id", "window"],
+                set_={"count": decision_windows.c.count + 1},
+            ).returning(decision_windows.c.count)
+        ).scalar_one()
+        if count == 1:  # a new window: drop this Tenant's counters from long ago
+            self._conn.execute(
+                delete(decision_windows).where(
+                    decision_windows.c.tenant_id == self._tenant_id,
+                    decision_windows.c.window < window - KEEP_WINDOWS,
+                )
+            )
+        return int(count)
 
     def lock_chain_head(self) -> tuple[int, str]:
         # One statement: insert the head if it is missing, or take the row lock by a no-op
