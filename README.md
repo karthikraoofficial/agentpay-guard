@@ -205,6 +205,10 @@ The tools can't drift from the API: CI's golden parity step sets up every Decisi
 
 No tool approves, declines or links a Consent request, or changes a Mandate, Agent or Payer. An API error comes back as a tool error that starts with the API's code, such as `MANDATE_NOT_FOUND: ...`. Each call is logged to stderr with its tool name, HTTP status, Outcome and latency, never the key or the request.
 
+## Email
+
+The Guard sends plain-text email (the Console's sign-in links, #383) through an `EmailSender` port. Set `AGENTPAY_SMTP_HOST` and `AGENTPAY_SMTP_FROM` (and, if the server needs them, `AGENTPAY_SMTP_USERNAME`, `AGENTPAY_SMTP_PASSWORD`, `AGENTPAY_SMTP_PORT` (587) and `AGENTPAY_SMTP_STARTTLS` (true)). Without a host the app starts as usual and every send is refused with an error, never dropped; a host without a From address stops the app at startup. A failed send reports only its kind (such as `SMTPAuthenticationError`), and nothing about a message, its recipient or the credentials is logged, because bodies hold one-time links.
+
 ## Checks (what CI runs on every PR)
 
 ```bash

@@ -10,6 +10,7 @@ from sqlalchemy import create_engine
 from starlette.middleware.cors import CORSMiddleware
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from adapters.email.smtp import email_sender as build_email_sender
 from adapters.gateways import build_gateway
 from adapters.otel.telemetry import OtelTelemetry
 from adapters.postgres.store import PostgresStore
@@ -43,6 +44,7 @@ from core.policy.packs import load_active_pack
 from core.ports import (
     CardCheckout,
     Clock,
+    EmailSender,
     ModelGateway,
     PaymentRail,
     SecretBox,
@@ -72,6 +74,7 @@ def create_app(
     rail: PaymentRail | None = None,
     rails: Mapping[RailName, PaymentRail] | None = None,
     secret_box: SecretBox | None = None,
+    email_sender: EmailSender | None = None,
     card_checkout: CardCheckout | None = None,
 ) -> FastAPI:
     """Build the app from explicit settings, so tests need no global state. Without a
@@ -107,6 +110,7 @@ def create_app(
     # Only resolutions signal from here (best effort); the worker's relay starts workflows.
     app.state.workflow = workflow or TemporalWorkflow.from_settings(settings)
     app.state.secret_box = secret_box or build_secret_box(settings)
+    app.state.email_sender = email_sender or build_email_sender(settings)
     app.state.card_checkout = card_checkout or build_card_checkout(settings)
     reached: dict[RailName, PaymentRail] = dict(
         rails or ({settings.rail: rail} if rail else build_rails(settings, app.state.store))
