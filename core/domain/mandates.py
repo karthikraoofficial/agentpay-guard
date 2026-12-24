@@ -24,6 +24,7 @@ from core.domain.parties import AgentId, PayerId, TenantId
 from core.domain.rails import RailToken
 
 MandateId = NewType("MandateId", str)
+MandateTemplateId = NewType("MandateTemplateId", str)
 Mcc = Annotated[str, StringConstraints(pattern=r"^\d{4}$", strict=True)]
 ConsentMethod = Literal["in_app_confirm", "otp", "upi_mandate_ref", "card_3ds_ref"]
 RevokedBy = Literal["payer", "tenant"]
@@ -50,6 +51,16 @@ class ConsentEvidence(_Frozen):
     captured_at: AwareDatetime
 
 
+def check_caps(currency: str, per_txn_cap: Money, monthly_cap: Money) -> None:
+    """The cap rules a Mandate and a Mandate template share."""
+    if {per_txn_cap.currency, monthly_cap.currency} != {currency}:
+        raise ValueError("both caps must be in the Mandate's currency")
+    if per_txn_cap.minor <= 0:
+        raise ValueError("per_txn_cap must be positive")
+    if monthly_cap.minor < per_txn_cap.minor:
+        raise ValueError("monthly_cap must be at least per_txn_cap")
+
+
 class MandateTerms(_Frozen):
     """What a Payer agreed to. Checked whenever terms are built, so an inconsistent
     Mandate can't exist anywhere in the system."""
@@ -70,12 +81,7 @@ class MandateTerms(_Frozen):
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
-        if {self.per_txn_cap.currency, self.monthly_cap.currency} != {self.currency}:
-            raise ValueError("both caps must be in the Mandate's currency")
-        if self.per_txn_cap.minor <= 0:
-            raise ValueError("per_txn_cap must be positive")
-        if self.monthly_cap.minor < self.per_txn_cap.minor:
-            raise ValueError("monthly_cap must be at least per_txn_cap")
+        check_caps(self.currency, self.per_txn_cap, self.monthly_cap)
         if self.expires_at <= self.valid_from:
             raise ValueError("expires_at must be after valid_from")
         if self.expires_at > _one_year_after(self.valid_from):
@@ -86,11 +92,12 @@ class MandateTerms(_Frozen):
 
     @model_serializer(mode="wrap")
     def _omit_missing_rail_token(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Leave `rail_token` out when there is none, so a Mandate snapshot in an Audit record
-        keeps the exact bytes it had before Rail tokens existed."""
+        """Leave `rail_token` (and a Mandate's `template_id`) out when there is none, so a
+        Mandate snapshot in an Audit record keeps the exact bytes it had before they existed."""
         data: dict[str, Any] = handler(self)
-        if data.get("rail_token", ...) is None:
-            del data["rail_token"]
+        for optional in ("rail_token", "template_id"):
+            if data.get(optional, ...) is None:
+                del data[optional]
         return data
 
 
@@ -98,6 +105,9 @@ class Mandate(MandateTerms):
     mandate_id: MandateId
     tenant_id: TenantId
     created_at: AwareDatetime
+    # The Mandate template these terms were expanded from, if any (#382). The Mandate is
+    # complete without it; it only records where the terms came from.
+    template_id: MandateTemplateId | None = None
     revoked_by: RevokedBy | None = None
     revoked_at: AwareDatetime | None = None
 

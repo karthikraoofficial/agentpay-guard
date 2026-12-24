@@ -5,24 +5,35 @@ import base64
 import binascii
 import json
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Self
 
 from fastapi import APIRouter, Query, Request, Response
-from pydantic import AwareDatetime, BaseModel, ConfigDict, ValidationError
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Discriminator,
+    Tag,
+    ValidationError,
+    model_validator,
+)
 
 from api.deps import ClockDep, IdemKey, ManageTenant, PackDep, StoreDep, Tenant
 from api.errors import ApiError
 from api.idempotency import request_hash, run_idempotent
+from api.routes.mandate_templates import describe
+from core.domain.mandate_templates import TemplateName
 from core.domain.mandates import (
     ConsentEvidence,
     Mandate,
     MandateId,
     MandateStatus,
+    MandateTemplateId,
     MandateTerms,
     RevokedBy,
 )
 from core.domain.money import Money
-from core.domain.parties import AgentId, PayerId, new_id
+from core.domain.parties import AgentId, ExternalRef, PayerId, new_id
 from core.domain.rails import RailToken
 from core.ports import TenantTransaction
 
@@ -31,6 +42,41 @@ router = APIRouter(prefix="/v1/mandates", tags=["mandates"])
 
 class MandateCreate(MandateTerms):
     model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class MandateFromTemplate(BaseModel):
+    """A Mandate expanded from one of the Tenant's templates (#382). Everything the template
+    doesn't fix is sent here, and the Consent evidence always is: it is attested by the
+    Tenant for this Payer and is never defaulted (ADR-0005)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    template: TemplateName
+    payer_id: PayerId | None = None
+    payer_ref: ExternalRef | None = None
+    valid_from: AwareDatetime | None = None  # when it starts; now if left out
+    supersedes: MandateId | None = None
+    consent_evidence: ConsentEvidence
+    rail_token: RailToken | None = None
+
+    @model_validator(mode="after")
+    def _one_payer_name(self) -> Self:
+        if (self.payer_id is None) == (self.payer_ref is None):
+            raise ValueError("send exactly one of payer_id and payer_ref")
+        return self
+
+
+def _which_body(value: object) -> str:
+    named = isinstance(value, dict) and "template" in value
+    return "template" if named or isinstance(value, MandateFromTemplate) else "terms"
+
+
+# Picked by whether `template` is present, so a mistake is reported against the form the
+# caller meant instead of against both.
+CreateBody = Annotated[
+    Annotated[MandateCreate, Tag("terms")] | Annotated[MandateFromTemplate, Tag("template")],
+    Discriminator(_which_body),
+]
 
 
 class RevokeBody(BaseModel):
@@ -53,6 +99,7 @@ class MandateOut(BaseModel):
     supersedes: MandateId | None
     consent_evidence: ConsentEvidence
     rail_token: RailToken | None = None
+    template_id: MandateTemplateId | None = None
     created_at: AwareDatetime
     revoked_by: RevokedBy | None
     revoked_at: AwareDatetime | None
@@ -73,7 +120,7 @@ def _invalid(detail: str) -> ApiError:
     return ApiError(422, "VALIDATION_FAILED", detail)
 
 
-def _check_references(tx: TenantTransaction, body: MandateCreate) -> None:
+def _check_references(tx: TenantTransaction, body: MandateTerms) -> None:
     """Every Payer, Agent and superseded Mandate named must exist in this Tenant."""
     if tx.get_payer(body.payer_id) is None:
         raise _invalid(f"No Payer {body.payer_id} in this Tenant.")
@@ -86,26 +133,65 @@ def _check_references(tx: TenantTransaction, body: MandateCreate) -> None:
             raise _invalid(f"supersedes must name a Mandate of Payer {body.payer_id}.")
 
 
+def _expand(
+    tx: TenantTransaction, body: MandateFromTemplate, now: datetime
+) -> tuple[MandateTerms, MandateTemplateId]:
+    """The full terms a template and these values make, as a full request would have sent."""
+    template = tx.find_mandate_template(body.template)
+    if template is None:
+        raise ApiError(404, "TEMPLATE_NOT_FOUND", f"No Mandate template named {body.template!r}.")
+    payer_id = body.payer_id
+    if body.payer_ref is not None:
+        payer = tx.find_payer_by_external_ref(body.payer_ref)
+        if payer is None:
+            raise _invalid(f"No Payer with payer_ref {body.payer_ref!r} in this Tenant.")
+        payer_id = payer.payer_id
+    if payer_id is None:  # the request model refuses neither; kept so a caller can't skip it
+        raise _invalid("Send payer_id or payer_ref.")
+    try:
+        terms = template.terms(
+            payer_id=payer_id,
+            valid_from=body.valid_from or now,
+            consent_evidence=body.consent_evidence,
+            rail_token=body.rail_token,
+            supersedes=body.supersedes,
+        )
+    except ValidationError as exc:
+        raise _invalid(describe(exc)) from exc
+    return terms, template.template_id
+
+
 @router.post("", status_code=201, response_model=MandateOut)
 def create_mandate(
     request: Request,
-    body: MandateCreate,
+    body: CreateBody,
     tenant: ManageTenant,
     store: StoreDep,
     clock: ClockDep,
     pack: PackDep,
     key: IdemKey,
 ) -> Response:
-    if body.currency not in pack.pack.currencies:
-        raise _invalid(f"Currency {body.currency} is not supported by the active Policy pack.")
+    def supported(terms: MandateTerms) -> None:
+        if terms.currency not in pack.pack.currencies:
+            raise _invalid(f"Currency {terms.currency} is not supported by the active Policy pack.")
+
+    if isinstance(body, MandateCreate):
+        supported(body)  # before the idempotency claim, so a refusal leaves the key free
 
     def write(now: datetime) -> tuple[int, MandateOut]:
-        _check_references(tx, body)
+        template_id: MandateTemplateId | None = None
+        if isinstance(body, MandateFromTemplate):
+            terms, template_id = _expand(tx, body, now)
+            supported(terms)
+        else:
+            terms = body
+        _check_references(tx, terms)
         mandate = Mandate(
-            **body.model_dump(),
+            **terms.model_dump(),
             mandate_id=MandateId(new_id("mnd")),
             tenant_id=tenant,
             created_at=now,
+            template_id=template_id,
         )
         tx.add_mandate(mandate)
         return 201, _out(mandate, now)
