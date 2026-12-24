@@ -10,6 +10,7 @@ from sqlalchemy import create_engine
 from starlette.middleware.cors import CORSMiddleware
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from adapters.email.smtp import email_sender as build_email_sender
 from adapters.gateways import build_gateway
 from adapters.otel.telemetry import OtelTelemetry
 from adapters.postgres.store import PostgresStore
@@ -46,6 +47,7 @@ from core.policy.packs import load_active_pack
 from core.ports import (
     CardCheckout,
     Clock,
+    EmailSender,
     ModelGateway,
     PaymentRail,
     SecretBox,
@@ -76,6 +78,7 @@ def create_app(
     rail: PaymentRail | None = None,
     rails: Mapping[RailName, PaymentRail] | None = None,
     secret_box: SecretBox | None = None,
+    email_sender: EmailSender | None = None,
     webhook_sender: WebhookSender | None = None,
     card_checkout: CardCheckout | None = None,
 ) -> FastAPI:
@@ -112,6 +115,7 @@ def create_app(
     # Only resolutions signal from here (best effort); the worker's relay starts workflows.
     app.state.workflow = workflow or TemporalWorkflow.from_settings(settings)
     app.state.secret_box = secret_box or build_secret_box(settings)
+    app.state.email_sender = email_sender or build_email_sender(settings)
     # Only the webhook test ping sends from the API; real events go from the worker's relay.
     app.state.webhook_sender = webhook_sender or HttpWebhookSender()
     app.state.ping_limit = RateWindow(PINGS_PER_WINDOW, PING_WINDOW)
