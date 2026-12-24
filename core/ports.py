@@ -674,11 +674,22 @@ class TenantDirectory(Protocol):
         key_hash: str,
         scopes: AbstractSet[ApiKeyScope],
         created_at: datetime,
+        agent_id: AgentId | None = None,
     ) -> bool:
-        """Store a key's hash with its scopes. False if there is no such Tenant."""
+        """Store a key's hash with its scopes, bound to `agent_id` if given. False if there
+        is no such Tenant, or the Agent isn't one of its own."""
         ...
 
-    def api_key(self, key_hash: str) -> ApiKeyGrant | None: ...
+    def api_key(self, key_hash: str) -> ApiKeyGrant | None:
+        """The grant for a key, or None if it is unknown or revoked."""
+        ...
+
+    def revoke_api_key(
+        self, tenant_id: TenantId, key_prefix: str, at: datetime
+    ) -> ApiKeyDetails | Literal["not_found", "ambiguous"]:
+        """Revoke the Tenant's key with this prefix, from `at`. Revoking again changes
+        nothing and returns the same details. Never reaches another Tenant's key."""
+        ...
 
     def api_key_details(self, tenant_id: TenantId, key_hash: str) -> ApiKeyDetails | None:
         """A key's non-secret details, read within its own Tenant (key introspection)."""

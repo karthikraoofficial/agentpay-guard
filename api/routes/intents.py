@@ -15,6 +15,7 @@ from fastapi import APIRouter, Request, Response
 from pydantic import AwareDatetime, BaseModel
 
 from api.deps import (
+    BoundAgent,
     ClockDep,
     DecideTenant,
     GatewayDep,
@@ -24,6 +25,7 @@ from api.deps import (
     SettingsDep,
     StoreDep,
     TelemetryDep,
+    agent_for_request,
 )
 from api.errors import ApiError
 from api.idempotency import request_hash, run_idempotent
@@ -84,6 +86,7 @@ def create_intent(
     request: Request,
     body: IntentCreate,
     tenant: DecideTenant,
+    bound: BoundAgent,
     store: StoreDep,
     clock: ClockDep,
     pack: PackDep,
@@ -92,12 +95,14 @@ def create_intent(
     telemetry: TelemetryDep,
     key: IdemKey,
 ) -> Response:
+    agent_id = agent_for_request(bound, body.agent_id)
+
     def write(now: datetime) -> tuple[int, IntentCreated]:
         mandate = tx.get_mandate(body.mandate_id)
         if mandate is None:
             raise ApiError(404, "MANDATE_NOT_FOUND", f"No Mandate {body.mandate_id}.")
-        if tx.get_agent(body.agent_id) is None:
-            raise ApiError(404, "AGENT_NOT_FOUND", f"No Agent {body.agent_id}.")
+        if tx.get_agent(agent_id) is None:
+            raise ApiError(404, "AGENT_NOT_FOUND", f"No Agent {agent_id}.")
         content = body.content()
         if content.quoted_total.currency != mandate.currency:
             raise ApiError(
@@ -124,7 +129,7 @@ def create_intent(
             intent_id=IntentId(new_id("int")),
             tenant_id=tenant,
             mandate_id=mandate.mandate_id,
-            agent_id=body.agent_id,
+            agent_id=agent_id,
             content=content,
             content_hash=content.content_hash(),
             verdict=result.verdict,

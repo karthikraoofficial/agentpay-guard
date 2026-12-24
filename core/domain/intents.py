@@ -83,7 +83,8 @@ class IntentCreate(IntentContent):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     mandate_id: MandateId
-    agent_id: AgentId
+    # May be left out by a key bound to one Agent (#375); the API fills it in.
+    agent_id: AgentId | None = None
 
     def content(self) -> IntentContent:
         return IntentContent.model_validate(self.model_dump(exclude={"mandate_id", "agent_id"}))

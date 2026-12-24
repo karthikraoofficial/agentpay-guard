@@ -2,7 +2,7 @@ from collections.abc import Iterator
 from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import (
     ColumnElement,
@@ -966,6 +966,27 @@ class PostgresTransaction:
             raise ValueError(f"record for {tenant_id} written in a transaction for another Tenant")
 
 
+_KEY_COLUMNS = (
+    api_keys.c.tenant_id,
+    api_keys.c.key_prefix,
+    api_keys.c.scopes,
+    api_keys.c.created_at,
+    api_keys.c.agent_id,
+    api_keys.c.revoked_at,
+)
+
+
+def _key_details(row: Any) -> ApiKeyDetails:
+    return ApiKeyDetails(
+        tenant_id=TenantId(row.tenant_id),
+        key_prefix=row.key_prefix,
+        scopes=frozenset(row.scopes),
+        created_at=row.created_at,
+        agent_id=None if row.agent_id is None else AgentId(row.agent_id),
+        revoked_at=row.revoked_at,
+    )
+
+
 class PostgresStore:
     """The UnitOfWork and TenantDirectory backed by Postgres."""
 
@@ -997,12 +1018,22 @@ class PostgresStore:
         key_hash: str,
         scopes: AbstractSet[ApiKeyScope],
         created_at: datetime,
+        agent_id: AgentId | None = None,
     ) -> bool:
         with self._engine.begin() as conn:
             exists = conn.execute(
                 select(tenants.c.tenant_id).where(tenants.c.tenant_id == tenant_id)
             ).scalar_one_or_none()
             if exists is None:
+                return False
+            if (
+                agent_id is not None
+                and not conn.execute(
+                    select(agents.c.agent_id).where(
+                        agents.c.tenant_id == tenant_id, agents.c.agent_id == agent_id
+                    )
+                ).first()
+            ):
                 return False
             conn.execute(
                 insert(api_keys).values(
@@ -1011,6 +1042,7 @@ class PostgresStore:
                     key_prefix=key_prefix,
                     scopes=sorted(scopes),
                     created_at=created_at,
+                    agent_id=agent_id,
                 )
             )
         return True
@@ -1018,28 +1050,43 @@ class PostgresStore:
     def api_key(self, key_hash: str) -> ApiKeyGrant | None:
         with self._read() as conn:
             row = conn.execute(
-                select(api_keys.c.tenant_id, api_keys.c.scopes).where(
-                    api_keys.c.key_hash == key_hash
+                select(api_keys.c.tenant_id, api_keys.c.scopes, api_keys.c.agent_id).where(
+                    api_keys.c.key_hash == key_hash, api_keys.c.revoked_at.is_(None)
                 )
             ).one_or_none()
         if row is None:
             return None
-        return ApiKeyGrant(tenant_id=TenantId(row.tenant_id), scopes=frozenset(row.scopes))
+        return ApiKeyGrant(
+            tenant_id=TenantId(row.tenant_id),
+            scopes=frozenset(row.scopes),
+            agent_id=None if row.agent_id is None else AgentId(row.agent_id),
+        )
 
     def api_key_details(self, tenant_id: TenantId, key_hash: str) -> ApiKeyDetails | None:
-        query = select(
-            api_keys.c.tenant_id, api_keys.c.key_prefix, api_keys.c.scopes, api_keys.c.created_at
-        ).where(api_keys.c.tenant_id == tenant_id, api_keys.c.key_hash == key_hash)
+        query = select(*_KEY_COLUMNS).where(
+            api_keys.c.tenant_id == tenant_id,
+            api_keys.c.key_hash == key_hash,
+            api_keys.c.revoked_at.is_(None),
+        )
         with self._read() as conn:
             row = conn.execute(query).one_or_none()
-        if row is None:
-            return None
-        return ApiKeyDetails(
-            tenant_id=TenantId(row.tenant_id),
-            key_prefix=row.key_prefix,
-            scopes=frozenset(row.scopes),
-            created_at=row.created_at,
-        )
+        return None if row is None else _key_details(row)
+
+    def revoke_api_key(
+        self, tenant_id: TenantId, key_prefix: str, at: datetime
+    ) -> ApiKeyDetails | Literal["not_found", "ambiguous"]:
+        named = (api_keys.c.tenant_id == tenant_id) & (api_keys.c.key_prefix == key_prefix)
+        with self._engine.begin() as conn:
+            rows = conn.execute(select(*_KEY_COLUMNS).where(named).with_for_update()).all()
+            if not rows:
+                return "not_found"
+            if len(rows) > 1:
+                return "ambiguous"
+            row = rows[0]
+            if row.revoked_at is not None:
+                return _key_details(row)
+            conn.execute(update(api_keys).where(named).values(revoked_at=at))
+        return _key_details(row).model_copy(update={"revoked_at": at})
 
     def consent_link(self, token_hash: str) -> ConsentLink | None:
         query = select(consent_links).where(consent_links.c.token_hash == token_hash)
