@@ -37,6 +37,7 @@ def test_a_key_of_any_scope_reads_its_own_details(api: Api, scopes: set[ApiKeySc
         "tenant_id": tenant_id,
         "key_prefix": _key(headers)[:16],
         "scopes": sorted(scopes),
+        "agent_id": None,
         "created_at": body["created_at"],
     }
     assert body["created_at"].endswith("Z") or "+00:00" in body["created_at"]

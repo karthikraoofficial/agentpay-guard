@@ -99,6 +99,12 @@ class DecisionCreate(_Frozen):
     line_items: tuple[LineItem, ...] | None = None
     agent_reasoning: Annotated[str, StringConstraints(max_length=1000)] | None = None
 
+    @model_validator(mode="after")
+    def _positive(self) -> Self:
+        if self.amount.minor <= 0:
+            raise ValueError("amount must be positive")
+        return self
+
     def request_for(self, agent_id: AgentId) -> AgentPaymentRequest:
         return AgentPaymentRequest.model_validate({**dict(self), "agent_id": agent_id})
 
