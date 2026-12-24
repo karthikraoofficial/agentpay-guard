@@ -13,13 +13,14 @@ Clock and UnitOfWork were added in Phase 1; UnitOfWork replaced the Phase 0 gene
 Store. Later PRDs may refine any of them.
 """
 
+import re
 from collections.abc import Callable, Mapping
 from collections.abc import Set as AbstractSet
 from contextlib import AbstractContextManager
 from datetime import date, datetime, timedelta
 from typing import Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from core.domain.audit import SealedAuditRecord, StoredAuditRow
 from core.domain.consent import (
@@ -806,6 +807,36 @@ class SecretBox(Protocol):
 
 class WebhookUnreachable(Exception):
     """The endpoint couldn't be reached: a timeout, refused connection or bad TLS."""
+
+
+class EmailNotSent(Exception):
+    """A message wasn't sent: the server refused it, couldn't be reached, or none is set.
+    The text never holds the recipient, the body or a credential."""
+
+
+class EmailMessage(_Frozen):
+    """One plain-text email. A recipient or subject with a line break could add headers
+    (and so recipients), so it is refused when the message is built."""
+
+    to: str
+    subject: str
+    body: str
+
+    @model_validator(mode="after")
+    def _safe_headers(self) -> "EmailMessage":
+        for value in (self.to, self.subject):
+            if "\r" in value or "\n" in value:
+                raise ValueError("an email header can't hold a line break")
+        if not re.fullmatch(r"[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+", self.to):
+            raise ValueError("an email needs exactly one recipient address")
+        return self
+
+
+class EmailSender(Protocol):
+    """Sends one email. Raises `EmailNotSent` if it can't, and never logs the message or
+    any credential."""
+
+    def send(self, message: EmailMessage) -> None: ...
 
 
 class WebhookSender(Protocol):

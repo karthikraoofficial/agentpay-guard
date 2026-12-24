@@ -134,6 +134,14 @@ class Settings(BaseSettings):
     # holds across API workers (#385). A safety net far above ordinary use, not a throttle;
     # the hosted demo sets it lower. Past it, POST /v1/decisions answers 429 RATE_LIMITED.
     decision_rate_limit_per_minute: int = Field(default=60_000, ge=1)
+    # Email, for the Console's sign-in links (#383). Without a mail server every send is
+    # refused, and the app still starts. A server needs a From address.
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_from: str | None = None
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_starttls: bool = True
     # A registered test card, for the rail contract tests only. Printed by
     # `python -m adapters.razorpay.wizard`; re-run it when the tests say it expired.
     razorpay_test_customer_ref: str | None = None
@@ -200,6 +208,12 @@ class Settings(BaseSettings):
             ]
             if missing:
                 raise ValueError(f"reaching Razorpay needs {', '.join(missing)}")
+        return self
+
+    @model_validator(mode="after")
+    def _from_with_a_mail_server(self) -> "Settings":
+        if self.smtp_host is not None and self.smtp_from is None:
+            raise ValueError("AGENTPAY_SMTP_FROM is required with AGENTPAY_SMTP_HOST")
         return self
 
     @model_validator(mode="after")

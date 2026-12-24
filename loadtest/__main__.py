@@ -16,9 +16,13 @@ Only a loopback base URL is accepted. Never run it against the hosted demo."""
 import argparse
 import asyncio
 import itertools
+import os
+import platform
 import secrets
+import subprocess
 from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
+from datetime import UTC, datetime
 
 import httpx
 
@@ -32,6 +36,21 @@ from loadtest.ceiling import (
     ramp,
 )
 from loadtest.integrity import Sampler, check_integrity
+from loadtest.report import (
+    DEFAULT_DB_POOL,
+    README,
+    REPORT,
+    REPORT_MD,
+    Ceiling,
+    CeilingStep,
+    LoadReport,
+    Run,
+    RunSetup,
+    load_report,
+    merge,
+    stale,
+    write,
+)
 from loadtest.runner import (
     BUDGET_MS,
     LoadResult,
@@ -66,6 +85,8 @@ async def load(
     budget_ms: float = BUDGET_MS,
     ceiling_steps: Sequence[float] | None = None,
     ceiling_step_seconds: float = DEFAULT_STEP_SECONDS,
+    setup: RunSetup | None = None,
+    record: Callable[[Run], None] | None = None,
 ) -> int:
     check_local(base_url)
     run_id = secrets.token_hex(4)
@@ -158,6 +179,50 @@ async def load(
             f"PASS: p95 under {budget_ms:g} ms at {rate:g}/s with no errors; every chain "
             "clean and every replay identical"
         )
+    if record is not None and setup is not None:
+        record(
+            Run(
+                date=setup.date,
+                commit=setup.commit,
+                policy_pack=", ".join(sorted(packs)) or "?",
+                tenants=tenants,
+                mandates_per_tenant=mandates,
+                rate=rate,
+                duration_s=duration,
+                warmup_s=warmup,
+                api_workers=setup.api_workers,
+                db_pool=setup.db_pool,
+                host_cpus=setup.host_cpus,
+                host=setup.host,
+                signals="Signals as the pack runs them, no Intent check cited (no model reached)",
+                count=result.count,
+                achieved_rate=round(result.achieved_rate, 1),
+                p50_ms=round(result.p50_ms, 1),
+                p95_ms=round(result.p95_ms, 1),
+                p99_ms=round(result.p99_ms, 1),
+                errors=result.errors,
+                outcomes=dict(sorted(result.outcomes.items())),
+                integrity=(
+                    f"{integrity.chains_checked} Audit chain(s) verified ({integrity.records} "
+                    f"records), {integrity.replays_checked} Decision(s) replayed"
+                ),
+                problems=problems,
+                ceiling=None
+                if ceiling is None
+                else Ceiling(
+                    highest_held=ceiling.ceiling,
+                    steps=[
+                        CeilingStep(
+                            rate=s.target_rate,
+                            p95_ms=round(s.p95_ms, 1),
+                            achieved_rate=round(s.achieved_rate, 1),
+                            errors=s.errors,
+                        )
+                        for s in ceiling.steps
+                    ],
+                ),
+            )
+        )
     return 1 if problems else 0
 
 
@@ -196,13 +261,32 @@ def main(argv: list[str] | None = None) -> int:
         help="the ramp's rates, increasing, comma-separated (default: 5,10,20,40,80,160,320)",
     )
     parser.add_argument("--ceiling-step-seconds", type=float, default=DEFAULT_STEP_SECONDS)
+    parser.add_argument(
+        "--write-report",
+        action="store_true",
+        help="add this run to loadtest/report.json and rebuild report.md and the README line",
+    )
+    parser.add_argument(
+        "--api-workers",
+        type=int,
+        help="how many API workers the API under test runs (WEB_CONCURRENCY); "
+        "recorded in the report, so required with --write-report",
+    )
+    parser.add_argument(
+        "--db-pool",
+        default=DEFAULT_DB_POOL,
+        help="the API's database pool, as the report should say it",
+    )
     args = parser.parse_args(argv)
+    if args.write_report and args.api_workers is None:
+        parser.error("--write-report needs --api-workers")
     try:
         check_local(args.base_url)
     except ValueError as exc:
         print(exc)
         return 2
-    return asyncio.run(
+    runs: list[Run] = []
+    code = asyncio.run(
         load(
             args.base_url,
             rate=args.rate,
@@ -214,8 +298,41 @@ def main(argv: list[str] | None = None) -> int:
             out=print,
             ceiling_steps=args.ceiling_steps if args.single_tenant_ceiling else None,
             ceiling_step_seconds=args.ceiling_step_seconds,
+            setup=RunSetup(
+                date=datetime.now(UTC).date().isoformat(),
+                commit=_commit(),
+                host_cpus=os.cpu_count() or 0,
+                host=f"{platform.system()} {platform.release()} with Docker",
+                api_workers=args.api_workers or 0,
+                db_pool=args.db_pool,
+            ),
+            record=runs.append,
         )
     )
+    if args.write_report and runs:
+        report: LoadReport = merge(load_report(), runs[0])
+        write(report)
+        print(f"wrote {REPORT}, {REPORT_MD} and the README line ({len(report.runs)} run(s))")
+        stale_now = stale(report, REPORT, REPORT_MD, README)
+        if stale_now:  # can't happen unless a write failed half way
+            print("still stale: " + ", ".join(stale_now))
+            return 1
+    return code
+
+
+def _commit() -> str:
+    """The short commit the runner was started from, or `unknown` outside a clone."""
+    try:
+        out = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],  # noqa: S607
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    return out.stdout.strip() or "unknown"
 
 
 if __name__ == "__main__":
