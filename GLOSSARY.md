@@ -16,6 +16,10 @@ _Avoid_: User, customer, end user
 A piece of AI software, registered with a Tenant, that asks to make payments for a Payer.
 _Avoid_: Bot, assistant
 
+**External ref**:
+The Tenant's own ID for a Payer or an Agent, optional and unique per Tenant, so the Tenant can look one up without keeping a table of our IDs. Posting a Payer or Agent whose External ref we already hold returns that one, or `409 EXTERNAL_REF_CONFLICT` if the other details differ.
+_Avoid_: Customer ID, reference ID
+
 **API key scope**:
 What a Tenant's API key may do: decide (Agent traffic), consent (resolving Consent requests) or manage (granting Mandates and registering or switching Agents and Payers). An Agent is only ever given a decide key. Any key can read its own scopes from `GET /v1/api-keys/self`.
 _Avoid_: Role, permission

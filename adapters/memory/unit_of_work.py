@@ -133,12 +133,18 @@ class InMemoryTransaction:
     def get_payer(self, payer_id: PayerId) -> Payer | None:
         return self._data.payers.get(payer_id)
 
+    def find_payer_by_external_ref(self, external_ref: str) -> Payer | None:
+        return next((p for p in self._data.payers.values() if p.external_ref == external_ref), None)
+
     def add_agent(self, agent: Agent) -> None:
         self._own(agent.tenant_id)
         self._data.agents[agent.agent_id] = agent
 
     def get_agent(self, agent_id: AgentId) -> Agent | None:
         return self._data.agents.get(agent_id)
+
+    def find_agent_by_external_ref(self, external_ref: str) -> Agent | None:
+        return next((a for a in self._data.agents.values() if a.external_ref == external_ref), None)
 
     def set_agent_status(self, agent_id: AgentId, status: AgentStatus) -> Agent | None:
         agent = self._data.agents.get(agent_id)

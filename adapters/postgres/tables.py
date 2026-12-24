@@ -48,6 +48,14 @@ payers = Table(
     Column("display_name", String, nullable=False),
     Column("contact_ref", String, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("external_ref", String, nullable=True),
+    Index(
+        "payers_external_ref_unique",
+        "tenant_id",
+        "external_ref",
+        unique=True,
+        postgresql_where=text("external_ref IS NOT NULL"),
+    ),
 )
 
 agents = Table(
@@ -58,7 +66,15 @@ agents = Table(
     Column("name", String, nullable=False),
     Column("status", String, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("external_ref", String, nullable=True),
     CheckConstraint("status IN ('active', 'disabled')", name="agents_status_valid"),
+    Index(
+        "agents_external_ref_unique",
+        "tenant_id",
+        "external_ref",
+        unique=True,
+        postgresql_where=text("external_ref IS NOT NULL"),
+    ),
 )
 
 idempotency_keys = Table(
