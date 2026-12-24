@@ -7,7 +7,7 @@ from fastapi import Depends, Header, Request
 
 from api.errors import ApiError
 from api.rate_window import RateWindow
-from core.domain.parties import ApiKeyGrant, ApiKeyScope, hash_api_key
+from core.domain.parties import AgentId, ApiKeyGrant, ApiKeyScope, hash_api_key
 from core.policy.packs import LoadedPack
 from core.ports import (
     CardCheckout,
@@ -142,7 +142,33 @@ def idempotency_key(
 
 
 Tenant = Annotated[TenantId, Depends(authenticated_tenant)]
+
+
 # Scoped Tenants (ADR-0011): Agent traffic, consent resolution, and Tenant-side writes.
+def bound_agent(grant: Annotated[ApiKeyGrant, Depends(authenticated_key)]) -> AgentId | None:
+    """The Agent the signing key is bound to, if any (#375)."""
+    return grant.agent_id
+
+
+BoundAgent = Annotated[AgentId | None, Depends(bound_agent)]
+
+
+def agent_for_request(bound: AgentId | None, named: AgentId | None) -> AgentId:
+    """Whose request this is: the key's own Agent, which a body may repeat but not change,
+    or the one the body names when the key is bound to none."""
+    if named is None:
+        if bound is None:
+            raise ApiError(
+                422, "AGENT_ID_REQUIRED", "Name the Agent in `agent_id`, or use a key bound to one."
+            )
+        return bound
+    if bound is not None and named != bound:
+        raise ApiError(
+            403, "AGENT_KEY_MISMATCH", "This API key is bound to another Agent than `agent_id`."
+        )
+    return named
+
+
 DecideTenant = Annotated[TenantId, Depends(_scoped("decide"))]
 ConsentTenant = Annotated[TenantId, Depends(_scoped("consent"))]
 ManageTenant = Annotated[TenantId, Depends(_scoped("manage"))]

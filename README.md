@@ -80,6 +80,7 @@ Create a Tenant. It gets two API keys, each printed once; only their hashes are 
 uv run alembic upgrade head
 uv run python -m api.admin create-tenant "Acme Wallet"
 uv run python -m api.admin create-key --tenant <id> --scopes decide   # another key, if you need one
+uv run python -m api.admin create-key --tenant <id> --scopes decide --agent <agent_id>   # bound to one Agent: its requests need no agent_id
 ```
 
 Each key has scopes (ADR-0011), so an Agent can never approve its own step_up or grant itself more power:
@@ -94,7 +95,8 @@ Send a key as `Authorization: Bearer apg_test_…` on every call, and an `Idempo
 
 | Endpoint | Scope | Does |
 | --- | --- | --- |
-| `GET /v1/api-keys/self` | any | The key that signed the request: `{tenant_id, key_prefix, scopes, created_at}`, never the secret. `key_prefix` is the key's first 16 characters, so you can tell which key you handed out. Check an Agent's key holds only `decide` |
+| `GET /v1/api-keys/self` | any | The key that signed the request: `{tenant_id, key_prefix, scopes, agent_id, created_at}` (`agent_id` is the Agent the key is bound to, or null), never the secret. `key_prefix` is the key's first 16 characters, so you can tell which key you handed out. Check an Agent's key holds only `decide` |
+| `POST /v1/api-keys/{key_prefix}/revoke` | manage | Revoke one of the Tenant's keys by the prefix `self` shows; it gets 401 from then on. Revoking again answers the same; 404 `API_KEY_NOT_FOUND` for another Tenant's key. A key bound to an Agent (`create-key --agent`) may omit `agent_id` in Decision and Intent requests, and naming another gets 403 `AGENT_KEY_MISMATCH`; an unbound key without `agent_id` gets 422 `AGENT_ID_REQUIRED` (ADR-0011) |
 | `POST /v1/payers`, `GET /v1/payers/{id}`, `GET /v1/payers?external_ref=` | manage / any | Register and fetch a Payer, by our id or by your own `external_ref` (optional, unique per Tenant, trimmed, up to 200 characters). `contact_ref` must be a token you can resolve, not a raw email or phone number. Posting an `external_ref` we already hold returns that Payer with `200`, or `409 EXTERNAL_REF_CONFLICT` if the name or `contact_ref` differ; two parallel first posts of one ref can make one of them fail with `500` and nothing stored, so retry it |
 | `POST /v1/agents`, `GET /v1/agents/{id}`, `GET /v1/agents?external_ref=` | manage / any | Register and fetch an Agent, the same way: an `external_ref` we already hold returns that Agent (with its current status) with `200`, or `409 EXTERNAL_REF_CONFLICT` if the name differs |
 | `POST /v1/agents/{id}/disable`, `/enable` | manage | Stop an Agent under every Mandate, or let it act again |

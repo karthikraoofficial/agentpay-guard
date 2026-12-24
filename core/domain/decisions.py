@@ -85,6 +85,30 @@ class AgentPaymentRequest(_Frozen):
         return self
 
 
+class DecisionCreate(_Frozen):
+    """The wire form of AgentPaymentRequest (POST /v1/decisions): the same fields, except
+    that `agent_id` may be left out by a key bound to one Agent (#375). The API fills it in
+    and the engine, the Audit record and replay only ever see the full AgentPaymentRequest."""
+
+    mandate_id: MandateId
+    agent_id: AgentId | None = None
+    amount: Money
+    merchant: Merchant
+    quote_id: _Text | None = None
+    intent_id: Annotated[str, StringConstraints(max_length=64)] | None = None
+    line_items: tuple[LineItem, ...] | None = None
+    agent_reasoning: Annotated[str, StringConstraints(max_length=1000)] | None = None
+
+    @model_validator(mode="after")
+    def _positive(self) -> Self:
+        if self.amount.minor <= 0:
+            raise ValueError("amount must be positive")
+        return self
+
+    def request_for(self, agent_id: AgentId) -> AgentPaymentRequest:
+        return AgentPaymentRequest.model_validate({**dict(self), "agent_id": agent_id})
+
+
 class RuleResult(_Frozen):
     rule_id: str
     result: RuleResultValue

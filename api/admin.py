@@ -4,7 +4,9 @@
   (`decide`) for its Agents and a tenant key (`consent`, `manage`) for its own back end
   (ADR-0011). Only hashes are stored.
 - `create-key --tenant <id> --scopes decide,consent,manage`: issues another key with
-  exactly those scopes. Exit 3 if there is no such Tenant.
+  exactly those scopes. With `--agent <id>` the key speaks for that one Agent: its
+  requests need no agent_id, and another one is refused (#375). Exit 3 if there is no
+  such Tenant, or the Agent isn't one of its own.
 - Keys are live (`apg_live_`) when `AGENTPAY_ENV=production`, test (`apg_test_`)
   otherwise. `--test` on either command issues test keys even in production: the hosted
   demo runs with env=production, and its Demo runner takes only test keys (ADR-0031).
@@ -41,6 +43,7 @@ from core.domain.decisions import AuditRecordId
 from core.domain.disputes import DisputeId
 from core.domain.parties import (
     ALL_SCOPES,
+    AgentId,
     ApiKeyScope,
     api_key_prefix,
     hash_api_key,
@@ -84,11 +87,13 @@ def create_key(
     *,
     live: bool,
     clock: Clock,
+    agent_id: AgentId | None = None,
 ) -> str | None:
-    """Issue a key with `scopes`. None if there is no such Tenant."""
+    """Issue a key with `scopes`, bound to `agent_id` if given. None if there is no such
+    Tenant, or the Agent isn't one of its own."""
     key = new_api_key(live=live)
     stored = directory.add_api_key(
-        tenant_id, api_key_prefix(key), hash_api_key(key), scopes, clock.now()
+        tenant_id, api_key_prefix(key), hash_api_key(key), scopes, clock.now(), agent_id
     )
     return key if stored else None
 
@@ -205,6 +210,7 @@ def main(argv: list[str] | None = None) -> int:
     key = commands.add_parser("create-key", help="issue another API key for a Tenant")
     key.add_argument("--tenant", required=True)
     key.add_argument("--scopes", required=True, type=_scope_list)
+    key.add_argument("--agent", help="bind the key to this Agent (an agent_id of the Tenant)")
     key.add_argument("--test", action="store_true", help=test_help)
     rep = commands.add_parser("replay", help="re-run a recorded Decision and compare bytes")
     rep.add_argument("audit_record_id")
@@ -253,10 +259,15 @@ def main(argv: list[str] | None = None) -> int:
     live = settings.env == "production" and not args.test
     if args.command == "create-key":
         issued = create_key(
-            store, TenantId(args.tenant), args.scopes, live=live, clock=SystemClock()
+            store,
+            TenantId(args.tenant),
+            args.scopes,
+            live=live,
+            clock=SystemClock(),
+            agent_id=None if args.agent is None else AgentId(args.agent),
         )
         if issued is None:
-            print(f"No Tenant {args.tenant}.")
+            print(f"No Tenant {args.tenant}, or it has no Agent {args.agent}.")
             return NOT_FOUND
         print(f"api_key ({_label(args.scopes)}): {issued}")
         print("Store the key now; it is not shown again.")

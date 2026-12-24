@@ -35,7 +35,7 @@ Run from the repo root. These are the same commands CI runs.
 - Types: `uv run mypy`
 - Migrations: `uv run alembic upgrade head`
 - Create a Tenant (prints an agent key and a tenant key once): `uv run python -m api.admin create-tenant <name>`
-- Issue another API key: `uv run python -m api.admin create-key --tenant <id> --scopes decide,consent,manage` (any subset; ADR-0011)
+- Issue another API key: `uv run python -m api.admin create-key --tenant <id> --scopes decide,consent,manage [--agent <agent_id>]` (any subset; `--agent` binds the key to one of the Tenant's Agents, so `agent_id` is optional in its requests and another one gets `403 AGENT_KEY_MISMATCH`; ADR-0011)
 - Keys are `apg_live_` with `AGENTPAY_ENV=production`, `apg_test_` otherwise; `--test` on either command issues test keys in production too, as the hosted Demo Tenant needs for the Demo runner (ADR-0031)
 - Replay a Decision / verify a Tenant's Audit chain: `uv run python -m api.admin replay <audit_record_id> --tenant <id>` and `uv run python -m api.admin verify --tenant <id>`; check a Dispute's Evidence packs: `uv run python -m api.admin verify-pack <dispute_id> --tenant <id>` (the same check as `GET /v1/disputes/{id}/verify-pack`)
 - Fail a card debit whose outcome has been unknown for 72 h, once the command's own rail lookup shows no payment (ADR-0037; the reason goes in the Audit record only; exit 0 failed, 1 refused, 3 no such Payment): `uv run python -m api.admin fail-unknown-debit <payment_id> --tenant <id> --reason <text>`

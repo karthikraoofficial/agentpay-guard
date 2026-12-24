@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from core.domain.decisions import AgentPaymentRequest
+from core.domain.decisions import DecisionCreate
 from core.domain.intents import IntentCreate
 from core.domain.payments import PaymentCreate
 
@@ -82,7 +82,7 @@ TOOLS: tuple[Tool, ...] = (
         ),
         method="POST",
         path="/v1/decisions",
-        body=AgentPaymentRequest,
+        body=DecisionCreate,
     ),
     Tool(
         name="check_intent",

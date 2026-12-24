@@ -4,6 +4,7 @@ from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from typing import Literal
 
 from core.decision_rate import KEEP_WINDOWS
 from core.domain.audit import ZERO_HASH, SealedAuditRecord, StoredAuditRow
@@ -566,24 +567,52 @@ class InMemoryUnitOfWork:
         key_hash: str,
         scopes: AbstractSet[ApiKeyScope],
         created_at: datetime,
+        agent_id: AgentId | None = None,
     ) -> bool:
-        if tenant_id not in self._tenants:
+        data = self._tenants.get(tenant_id)
+        if data is None or (agent_id is not None and agent_id not in data.agents):
             return False
-        self._keys[key_hash] = ApiKeyGrant(tenant_id=tenant_id, scopes=frozenset(scopes))
+        self._keys[key_hash] = ApiKeyGrant(
+            tenant_id=tenant_id, scopes=frozenset(scopes), agent_id=agent_id
+        )
         self._key_details[key_hash] = ApiKeyDetails(
             tenant_id=tenant_id,
             key_prefix=key_prefix,
             scopes=frozenset(scopes),
             created_at=created_at,
+            agent_id=agent_id,
         )
         return True
 
     def api_key(self, key_hash: str) -> ApiKeyGrant | None:
+        details = self._key_details.get(key_hash)
+        if details is None or details.revoked_at is not None:
+            return None
         return self._keys.get(key_hash)
 
     def api_key_details(self, tenant_id: TenantId, key_hash: str) -> ApiKeyDetails | None:
         details = self._key_details.get(key_hash)
-        return details if details and details.tenant_id == tenant_id else None
+        if details is None or details.tenant_id != tenant_id or details.revoked_at is not None:
+            return None
+        return details
+
+    def revoke_api_key(
+        self, tenant_id: TenantId, key_prefix: str, at: datetime
+    ) -> ApiKeyDetails | Literal["not_found", "ambiguous"]:
+        named = [
+            (h, d)
+            for h, d in self._key_details.items()
+            if d.tenant_id == tenant_id and d.key_prefix == key_prefix
+        ]
+        if not named:
+            return "not_found"
+        if len(named) > 1:
+            return "ambiguous"
+        key_hash, details = named[0]
+        if details.revoked_at is None:
+            details = details.model_copy(update={"revoked_at": at})
+            self._key_details[key_hash] = details
+        return details
 
     def consent_link(self, token_hash: str) -> ConsentLink | None:
         for data in list(self._tenants.values()):

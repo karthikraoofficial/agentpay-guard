@@ -21,7 +21,7 @@ The Tenant's own ID for a Payer or an Agent, optional and unique per Tenant, so 
 _Avoid_: Customer ID, reference ID
 
 **API key scope**:
-What a Tenant's API key may do: decide (Agent traffic), consent (resolving Consent requests) or manage (granting Mandates and registering or switching Agents and Payers). An Agent is only ever given a decide key. Any key can read its own scopes from `GET /v1/api-keys/self`.
+What a Tenant's API key may do: decide (Agent traffic), consent (resolving Consent requests) or manage (granting Mandates and registering or switching Agents and Payers). An Agent is only ever given a decide key. Any key can read its own scopes from `GET /v1/api-keys/self`. A key can be bound to one Agent (an **Agent-bound key**): its requests need no `agent_id`, and a different one is refused with `AGENT_KEY_MISMATCH`. A `manage` key can revoke any of the Tenant's keys by prefix, and a revoked key gets 401 at once.
 _Avoid_: Role, permission
 
 **MCP server**:

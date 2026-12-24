@@ -71,6 +71,8 @@ class ApiKeyGrant(_Frozen):
 
     tenant_id: TenantId
     scopes: frozenset[ApiKeyScope]
+    # The one Agent this key speaks for (#375); None for a key that may name any Agent.
+    agent_id: AgentId | None = None
 
 
 class ApiKeyDetails(_Frozen):
@@ -80,6 +82,8 @@ class ApiKeyDetails(_Frozen):
     key_prefix: str
     scopes: frozenset[ApiKeyScope]
     created_at: datetime
+    agent_id: AgentId | None = None
+    revoked_at: datetime | None = None
 
 
 def new_id(prefix: str) -> str:

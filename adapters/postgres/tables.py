@@ -38,6 +38,10 @@ api_keys = Table(
     Column("key_prefix", String, nullable=False),
     Column("scopes", ARRAY(String), nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
+    # A key bound to one Agent (#375), and when it was revoked, if it was.
+    Column("agent_id", String, nullable=True),
+    Column("revoked_at", DateTime(timezone=True), nullable=True),
+    ForeignKeyConstraint(["tenant_id", "agent_id"], ["agents.tenant_id", "agents.agent_id"]),
 )
 
 payers = Table(

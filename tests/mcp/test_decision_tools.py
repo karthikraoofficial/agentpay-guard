@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 import pytest
 
-from core.domain.decisions import AgentPaymentRequest
+from core.domain.decisions import DecisionCreate
 from guard_mcp.http import api_client
 from guard_mcp.server import build_server
 from tests.api.conftest import Api
@@ -58,7 +58,7 @@ async def test_request_decision_takes_the_apis_request_model_and_an_idempotency_
     properties = dict(schema.pop("properties"))
     assert properties.pop("idempotency_key")["type"] == "string"
     assert "idempotency_key" in schema.pop("required")
-    expected = AgentPaymentRequest.model_json_schema()
+    expected = DecisionCreate.model_json_schema()
     assert properties == expected.pop("properties")
     assert set(expected.pop("required")) <= set(tools["request_decision"].input_schema["required"])
     assert schema == expected

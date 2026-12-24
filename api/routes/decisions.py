@@ -13,6 +13,7 @@ from pydantic import AwareDatetime, BaseModel
 
 from api.consent_view import mandate_inactive
 from api.deps import (
+    BoundAgent,
     ClockDep,
     DecideTenant,
     IdemKey,
@@ -22,6 +23,7 @@ from api.deps import (
     StoreDep,
     TelemetryDep,
     Tenant,
+    agent_for_request,
 )
 from api.errors import ApiError
 from api.idempotency import request_hash, run_idempotent
@@ -34,6 +36,7 @@ from core.domain.decisions import (
     AgentPaymentRequest,
     AuditRecordId,
     Decision,
+    DecisionCreate,
     DecisionId,
     Outcome,
     PackRef,
@@ -230,8 +233,9 @@ def _within_rate_limit(
 @router.post("", response_model=DecisionOut)
 def create_decision(
     request: Request,
-    body: AgentPaymentRequest,
+    wire: DecisionCreate,
     tenant: DecideTenant,
+    bound: BoundAgent,
     store: StoreDep,
     clock: ClockDep,
     pack: PackDep,
@@ -240,6 +244,7 @@ def create_decision(
     key: IdemKey,
 ) -> Response:
     # Before the idempotency claim, so a refused request leaves its key free.
+    body = wire.request_for(agent_for_request(bound, wire.agent_id))
     _within_rate_limit(store, tenant, clock, settings)
 
     def write(read_at: datetime) -> tuple[int, DecisionOut]:

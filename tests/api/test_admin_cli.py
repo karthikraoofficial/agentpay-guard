@@ -79,7 +79,7 @@ def test_production_keys_are_live_keys(monkeypatch: pytest.MonkeyPatch) -> None:
         def create_tenant(self, tenant_id, name, created_at):  # type: ignore[no-untyped-def]
             pass
 
-        def add_api_key(self, tenant_id, key_prefix, key_hash, scopes, created_at):  # type: ignore[no-untyped-def]
+        def add_api_key(self, tenant_id, key_prefix, key_hash, scopes, created_at, agent_id=None):  # type: ignore[no-untyped-def]
             created.append(key_prefix)
             return True
 
@@ -114,7 +114,7 @@ def test_test_keys_can_be_issued_in_production_for_the_demo(
         def create_tenant(self, tenant_id, name, created_at):  # type: ignore[no-untyped-def]
             pass
 
-        def add_api_key(self, tenant_id, key_prefix, key_hash, scopes, created_at):  # type: ignore[no-untyped-def]
+        def add_api_key(self, tenant_id, key_prefix, key_hash, scopes, created_at, agent_id=None):  # type: ignore[no-untyped-def]
             created.append(key_prefix)
             return True
 
