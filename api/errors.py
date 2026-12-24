@@ -7,12 +7,13 @@ phone number or email is not echoed back or logged.
 
 import logging
 import secrets
-from collections.abc import Awaitable, Callable
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 log = logging.getLogger(__name__)
 
@@ -57,15 +58,34 @@ def request_id(request: Request) -> str:
     return rid
 
 
+class AssignRequestId:
+    """Give each HTTP request a fresh id in `request.state` and its `X-Request-Id` header.
+
+    Plain ASGI, not `@app.middleware("http")`: that wraps the app in BaseHTTPMiddleware,
+    which runs the rest of it in another task and copies every body through a memory
+    stream (#360). A client's own `X-Request-Id` is replaced, never echoed."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+        rid = f"req_{secrets.token_urlsafe(12)}"
+        scope.setdefault("state", {})["request_id"] = rid
+
+        async def send_with_id(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers["X-Request-Id"] = rid
+            await send(message)
+
+        await self._app(scope, receive, send_with_id)
+
+
 def install(app: FastAPI) -> None:
-    @app.middleware("http")
-    async def assign_request_id(
-        request: Request, call_next: Callable[[Request], Awaitable[Response]]
-    ) -> Response:
-        request.state.request_id = f"req_{secrets.token_urlsafe(12)}"
-        response = await call_next(request)
-        response.headers["X-Request-Id"] = request.state.request_id
-        return response
+    app.add_middleware(AssignRequestId)
 
     @app.exception_handler(ApiError)
     async def api_error(request: Request, exc: ApiError) -> JSONResponse:
