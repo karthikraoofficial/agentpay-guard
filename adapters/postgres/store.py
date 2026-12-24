@@ -30,6 +30,9 @@ from adapters.postgres.tables import (
     consent_links,
     consent_requests,
     consent_resolutions,
+    console_sessions,
+    console_sign_in_links,
+    console_users,
     decision_windows,
     decisions,
     demo_controls,
@@ -60,6 +63,12 @@ from core.domain.consent import (
     ConsentRequestId,
     ConsentResolution,
     ConsentStatus,
+)
+from core.domain.console import (
+    ConsoleSession,
+    ConsoleSessionGrant,
+    ConsoleUser,
+    SignInLink,
 )
 from core.domain.decisions import AuditRecordId, Decision, DecisionId, PackRef
 from core.domain.demo_controls import DemoControl, DemoControlKind
@@ -1161,6 +1170,125 @@ class PostgresStore:
                 return _key_details(row)
             conn.execute(update(api_keys).where(named).values(revoked_at=at))
         return _key_details(row).model_copy(update={"revoked_at": at})
+
+    def add_console_user(self, user: ConsoleUser) -> bool:
+        with self._engine.begin() as conn:
+            exists = conn.execute(
+                select(tenants.c.tenant_id).where(tenants.c.tenant_id == user.tenant_id)
+            ).scalar_one_or_none()
+            if exists is None:
+                return False
+            inserted = conn.execute(
+                pg_insert(console_users)
+                .values(**user.model_dump())
+                .on_conflict_do_nothing(index_elements=[console_users.c.email])
+                .returning(console_users.c.user_id)
+            ).first()
+        return inserted is not None
+
+    def console_user_by_email(self, email: str) -> ConsoleUser | None:
+        with self._read() as conn:
+            row = (
+                conn.execute(select(console_users).where(console_users.c.email == email))
+                .mappings()
+                .one_or_none()
+            )
+        return None if row is None else ConsoleUser.model_validate(dict(row))
+
+    def add_sign_in_link(self, link: SignInLink) -> None:
+        links = console_sign_in_links
+        with self._engine.begin() as conn:
+            # Lock the user, so two sign-ins at once leave one live link, not two.
+            conn.execute(
+                select(console_users.c.user_id)
+                .where(
+                    console_users.c.tenant_id == link.tenant_id,
+                    console_users.c.user_id == link.user_id,
+                )
+                .with_for_update()
+            )
+            conn.execute(
+                update(links)
+                .where(
+                    links.c.tenant_id == link.tenant_id,
+                    links.c.user_id == link.user_id,
+                    links.c.used_at.is_(None),
+                    links.c.revoked_at.is_(None),
+                )
+                .values(revoked_at=link.created_at)
+            )
+            conn.execute(insert(links).values(**link.model_dump()))
+
+    def redeem_sign_in_link(self, token_hash: str, now: datetime) -> ConsoleUser | None:
+        links = console_sign_in_links
+        with self._engine.begin() as conn:
+            used = conn.execute(
+                update(links)
+                .where(
+                    links.c.token_hash == token_hash,
+                    links.c.used_at.is_(None),
+                    links.c.revoked_at.is_(None),
+                    links.c.expires_at > now,
+                )
+                .values(used_at=now)
+                .returning(links.c.tenant_id, links.c.user_id)
+            ).first()
+            if used is None:
+                return None
+            row = (
+                conn.execute(
+                    select(console_users).where(
+                        console_users.c.tenant_id == used.tenant_id,
+                        console_users.c.user_id == used.user_id,
+                    )
+                )
+                .mappings()
+                .one()
+            )
+        return ConsoleUser.model_validate(dict(row))
+
+    def add_console_session(self, session: ConsoleSession) -> None:
+        with self._engine.begin() as conn:
+            conn.execute(insert(console_sessions).values(**session.model_dump()))
+
+    def console_session(self, token_hash: str, now: datetime) -> ConsoleSessionGrant | None:
+        query = (
+            select(
+                console_users.c.tenant_id,
+                console_users.c.user_id,
+                console_users.c.email,
+                console_users.c.role,
+                console_sessions.c.expires_at,
+            )
+            .join(
+                console_users,
+                and_(
+                    console_users.c.tenant_id == console_sessions.c.tenant_id,
+                    console_users.c.user_id == console_sessions.c.user_id,
+                ),
+            )
+            .where(
+                console_sessions.c.token_hash == token_hash,
+                console_sessions.c.ended_at.is_(None),
+                console_sessions.c.expires_at > now,
+            )
+        )
+        with self._read() as conn:
+            row = conn.execute(query).mappings().one_or_none()
+        return None if row is None else ConsoleSessionGrant.model_validate(dict(row))
+
+    def end_console_session(self, token_hash: str, now: datetime) -> bool:
+        with self._engine.begin() as conn:
+            ended = conn.execute(
+                update(console_sessions)
+                .where(
+                    console_sessions.c.token_hash == token_hash,
+                    console_sessions.c.ended_at.is_(None),
+                )
+                .values(ended_at=now)
+                .returning(console_sessions.c.token_hash)
+            ).first()
+        return ended is not None
 
     def consent_link(self, token_hash: str) -> ConsentLink | None:
         query = select(consent_links).where(consent_links.c.token_hash == token_hash)

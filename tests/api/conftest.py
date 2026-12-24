@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 
 from adapters.memory.clock import FixedClock
+from adapters.memory.email import InMemoryEmailSender
 from adapters.memory.model_gateway import ScriptedGateway
 from adapters.memory.rail import MockRail
 from adapters.memory.telemetry import InMemoryTelemetry
@@ -66,6 +67,7 @@ class Api:
     gateway: ScriptedGateway = field(default_factory=ScriptedGateway)
     workflow: InMemoryWorkflow = field(default_factory=InMemoryWorkflow)
     rail: MockRail = field(default_factory=MockRail)
+    email: InMemoryEmailSender = field(default_factory=InMemoryEmailSender)
     packs: Path = PACKS
 
     def use_packs(self, packs: Path) -> None:
@@ -79,6 +81,7 @@ class Api:
             gateway=self.gateway,
             workflow=self.workflow,
             rail=self.rail,
+            email_sender=self.email,
         )
         self.client = TestClient(app)
         self.packs = packs
@@ -93,6 +96,7 @@ class Api:
             gateway=self.gateway,
             workflow=self.workflow,
             rail=self.rail,
+            email_sender=self.email,
         )
         self.client = TestClient(app)
 
@@ -124,6 +128,7 @@ class Api:
             telemetry=self.telemetry,
             workflow=self.workflow,
             rail=self.rail,
+            email_sender=self.email,
         )
         return TestClient(app, raise_server_exceptions=raise_server_exceptions)
 
@@ -181,6 +186,7 @@ def api(request: pytest.FixtureRequest) -> Iterator[Api]:
     gateway = ScriptedGateway()
     workflow = InMemoryWorkflow()
     rail = MockRail()
+    email = InMemoryEmailSender()
     app = create_app(
         make_settings(),
         store=store,
@@ -189,6 +195,7 @@ def api(request: pytest.FixtureRequest) -> Iterator[Api]:
         gateway=gateway,
         workflow=workflow,
         rail=rail,
+        email_sender=email,
     )
     api = Api(
         TestClient(app),
@@ -198,6 +205,7 @@ def api(request: pytest.FixtureRequest) -> Iterator[Api]:
         gateway=gateway,
         workflow=workflow,
         rail=rail,
+        email=email,
     )
     yield api
     api.assert_evidence_holds()

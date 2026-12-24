@@ -27,6 +27,7 @@ from api.routes import (
     card_registrations,
     consent_links,
     consent_requests,
+    console,
     decisions,
     demo_controls,
     disputes,
@@ -39,6 +40,7 @@ from api.routes import (
     review_links,
     webhook_endpoint,
 )
+from api.routes.console import ConsoleLimits
 from api.routes.webhook_endpoint import PING_WINDOW, PINGS_PER_WINDOW
 from core.demo_switches import SwitchedRail
 from core.domain.parties import TenantId
@@ -120,6 +122,7 @@ def create_app(
     # Only the webhook test ping sends from the API; real events go from the worker's relay.
     app.state.webhook_sender = webhook_sender or HttpWebhookSender()
     app.state.ping_limit = RateWindow(PINGS_PER_WINDOW, PING_WINDOW)
+    app.state.console_limits = ConsoleLimits()
     app.state.card_checkout = card_checkout or build_card_checkout(settings)
     reached: dict[RailName, PaymentRail] = dict(
         rails or ({settings.rail: rail} if rail else build_rails(settings, app.state.store))
@@ -146,6 +149,7 @@ def create_app(
     app.include_router(parties.router)
     app.include_router(mandates.router)
     app.include_router(mandate_templates.router)
+    app.include_router(console.router)
     app.include_router(decisions.router)
     app.include_router(intents.router)
     app.include_router(consent_requests.router)
@@ -177,7 +181,7 @@ class _LinkCors:
     link endpoints only and for the web origin only. Every other endpoint is for servers,
     so browsers get no CORS there."""
 
-    PREFIXES = ("/v1/consent-link", "/v1/review-link")
+    PREFIXES = ("/v1/consent-link", "/v1/review-link", "/v1/console")
 
     def __init__(self, app: ASGIApp, origin: str) -> None:
         self._app = app
@@ -185,7 +189,13 @@ class _LinkCors:
             app,
             allow_origins=[origin],
             allow_methods=["GET", "POST"],
-            allow_headers=["Consent-Link", "Review-Link", "Idempotency-Key", "Content-Type"],
+            allow_headers=[
+                "Consent-Link",
+                "Review-Link",
+                "Console-Session",
+                "Idempotency-Key",
+                "Content-Type",
+            ],
         )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:

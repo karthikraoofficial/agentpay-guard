@@ -93,6 +93,47 @@ idempotency_keys = Table(
     Column("created_at", DateTime(timezone=True), nullable=False),
 )
 
+console_users = Table(
+    "console_users",
+    metadata,
+    Column("tenant_id", String, ForeignKey("tenants.tenant_id"), primary_key=True),
+    Column("user_id", String, primary_key=True),
+    Column("email", String, nullable=False, unique=True),
+    Column("role", String, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    CheckConstraint("role IN ('owner', 'member')", name="console_users_role_valid"),
+)
+
+console_sign_in_links = Table(
+    "console_sign_in_links",
+    metadata,
+    Column("token_hash", String, primary_key=True),
+    Column("tenant_id", String, nullable=False),
+    Column("user_id", String, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+    Column("used_at", DateTime(timezone=True), nullable=True),
+    Column("revoked_at", DateTime(timezone=True), nullable=True),
+    ForeignKeyConstraint(
+        ["tenant_id", "user_id"], ["console_users.tenant_id", "console_users.user_id"]
+    ),
+    Index("ix_console_sign_in_links_user", "tenant_id", "user_id"),
+)
+
+console_sessions = Table(
+    "console_sessions",
+    metadata,
+    Column("token_hash", String, primary_key=True),
+    Column("tenant_id", String, nullable=False),
+    Column("user_id", String, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+    Column("ended_at", DateTime(timezone=True), nullable=True),
+    ForeignKeyConstraint(
+        ["tenant_id", "user_id"], ["console_users.tenant_id", "console_users.user_id"]
+    ),
+)
+
 mandate_templates = Table(
     "mandate_templates",
     metadata,

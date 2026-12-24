@@ -42,6 +42,9 @@ _Avoid_: Test tenant, sandbox tenant, public tenant
 A Payer's standing permission for named Agents to spend within stated limits.
 _Avoid_: Authorisation, consent, policy
 
+**Console user**:
+A person who signs in to the Console for one Tenant, as an owner or a member, with an emailed one-time link and no password (ADR-0043). One email is one user. A signed-in person holds a Console session, which is never an API key.
+
 **Mandate template**:
 A Tenant's named caps, MCC list, validity length and allowed Agents, from which it grants Mandates without repeating the terms. Never edited; new terms are a new template. A Mandate made from one is complete and immutable like any other, and records its `template_id`. Consent evidence is never part of a template: the Tenant attests it for each Payer (ADR-0005).
 

@@ -15,6 +15,12 @@ from core.domain.consent import (
     ConsentResolution,
     ConsentStatus,
 )
+from core.domain.console import (
+    ConsoleSession,
+    ConsoleSessionGrant,
+    ConsoleUser,
+    SignInLink,
+)
 from core.domain.decisions import AuditRecordId, Decision, DecisionId
 from core.domain.demo_controls import DemoControl, DemoControlKind
 from core.domain.disputes import Dispute, DisputeId, ReviewLink
@@ -573,6 +579,9 @@ class InMemoryUnitOfWork:
         self._tenants: dict[TenantId, _TenantData] = {}
         self._keys: dict[str, ApiKeyGrant] = {}
         self._key_details: dict[str, ApiKeyDetails] = {}
+        self._console_users: dict[str, ConsoleUser] = {}  # by email
+        self._sign_in_links: dict[str, SignInLink] = {}
+        self._console_sessions: dict[str, ConsoleSession] = {}
         self._claims = _Claims()
         self._commit = threading.Lock()
         # (tenant_id, purpose, UTC day) -> model calls counted (ADR-0020). Kept outside
@@ -648,6 +657,70 @@ class InMemoryUnitOfWork:
             details = details.model_copy(update={"revoked_at": at})
             self._key_details[key_hash] = details
         return details
+
+    def add_console_user(self, user: ConsoleUser) -> bool:
+        with self._commit:
+            if user.tenant_id not in self._tenants or user.email in self._console_users:
+                return False
+            self._console_users[user.email] = user
+            return True
+
+    def console_user_by_email(self, email: str) -> ConsoleUser | None:
+        return self._console_users.get(email)
+
+    def _user(self, tenant_id: TenantId, user_id: str) -> ConsoleUser | None:
+        return next(
+            (
+                u
+                for u in self._console_users.values()
+                if u.tenant_id == tenant_id and u.user_id == user_id
+            ),
+            None,
+        )
+
+    def add_sign_in_link(self, link: SignInLink) -> None:
+        with self._commit:
+            for old in list(self._sign_in_links.values()):
+                if old.user_id == link.user_id and old.used_at is None and old.revoked_at is None:
+                    self._sign_in_links[old.token_hash] = old.model_copy(
+                        update={"revoked_at": link.created_at}
+                    )
+            self._sign_in_links[link.token_hash] = link
+
+    def redeem_sign_in_link(self, token_hash: str, now: datetime) -> ConsoleUser | None:
+        with self._commit:
+            link = self._sign_in_links.get(token_hash)
+            if link is None or link.used_at or link.revoked_at or now >= link.expires_at:
+                return None
+            self._sign_in_links[token_hash] = link.model_copy(update={"used_at": now})
+            return self._user(link.tenant_id, link.user_id)
+
+    def add_console_session(self, session: ConsoleSession) -> None:
+        with self._commit:
+            self._console_sessions[session.token_hash] = session
+
+    def console_session(self, token_hash: str, now: datetime) -> ConsoleSessionGrant | None:
+        session = self._console_sessions.get(token_hash)
+        if session is None or session.ended_at or now >= session.expires_at:
+            return None
+        user = self._user(session.tenant_id, session.user_id)
+        if user is None:
+            return None
+        return ConsoleSessionGrant(
+            tenant_id=user.tenant_id,
+            user_id=user.user_id,
+            email=user.email,
+            role=user.role,
+            expires_at=session.expires_at,
+        )
+
+    def end_console_session(self, token_hash: str, now: datetime) -> bool:
+        with self._commit:
+            session = self._console_sessions.get(token_hash)
+            if session is None or session.ended_at:
+                return False
+            self._console_sessions[token_hash] = session.model_copy(update={"ended_at": now})
+            return True
 
     def consent_link(self, token_hash: str) -> ConsentLink | None:
         for data in list(self._tenants.values()):
