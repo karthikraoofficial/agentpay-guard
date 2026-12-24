@@ -26,6 +26,7 @@ from api.deps import (
 from api.errors import ApiError
 from api.idempotency import request_hash, run_idempotent
 from api.payability import demo_tenant, payable_until, was_granted, window_end
+from core.decision_rate import window_of
 from core.demo_controls import control_for
 from core.domain.audit import AuditRecord, DecisionInputs, seal
 from core.domain.consent import ConsentRequest, ConsentRequestId, ConsentStatus
@@ -210,6 +211,22 @@ def _iso(at: datetime) -> str:
     return at.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
+def _within_rate_limit(
+    store: StoreDep, tenant: TenantId, clock: ClockDep, settings: SettingsDep
+) -> None:
+    """Count this request against the Tenant's minute (#385), or refuse it with 429."""
+    window, retry_after = window_of(clock.now())
+    with store.transaction(tenant) as tx:
+        count = tx.count_decision_request(window)
+    if count > settings.decision_rate_limit_per_minute:
+        raise ApiError(
+            429,
+            "RATE_LIMITED",
+            "Too many Decision requests this minute; try again shortly.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+
 @router.post("", response_model=DecisionOut)
 def create_decision(
     request: Request,
@@ -222,6 +239,9 @@ def create_decision(
     settings: SettingsDep,
     key: IdemKey,
 ) -> Response:
+    # Before the idempotency claim, so a refused request leaves its key free.
+    _within_rate_limit(store, tenant, clock, settings)
+
     def write(read_at: datetime) -> tuple[int, DecisionOut]:
         now = decision_time(read_at)
         mandate = tx.lock_mandate(body.mandate_id)

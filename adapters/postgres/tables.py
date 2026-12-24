@@ -177,6 +177,15 @@ tenant_chain_heads = Table(
     Column("record_hash", String, nullable=False),
 )
 
+# How many Decisions each Tenant asked for in each UTC minute (core.decision_rate, #385).
+decision_windows = Table(
+    "decision_windows",
+    metadata,
+    Column("tenant_id", String, ForeignKey("tenants.tenant_id"), primary_key=True),
+    Column("window", BigInteger, primary_key=True),
+    Column("count", Integer, nullable=False),
+)
+
 consent_requests = Table(
     "consent_requests",
     metadata,

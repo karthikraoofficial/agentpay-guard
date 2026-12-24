@@ -617,6 +617,13 @@ class TenantTransaction(Protocol):
         """Register the Tenant's endpoint, or replace it: a Tenant has at most one."""
         ...
 
+    def count_decision_request(self, window: int) -> int:
+        """Count one Decision request in this Tenant's minute `window` (core.decision_rate)
+        and return how many the window holds now, this one included. Committed on its own,
+        before the Decision's transaction, so a refused request leaves no other trace. A new
+        window drops counters from long ago."""
+        ...
+
     def lock_chain_head(self) -> tuple[int, str]:
         """The Tenant's last Audit record (seq, record_hash), held until this transaction
         ends; (0, ZERO_HASH) before the first record."""
