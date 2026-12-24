@@ -155,6 +155,21 @@ Each Tenant may ask for `AGENTPAY_DECISION_RATE_LIMIT_PER_MINUTE` Decisions in a
 
 Errors are `application/problem+json` with a stable `code`, such as `UNAUTHENTICATED`, `INSUFFICIENT_SCOPE`, `IDEMPOTENCY_KEY_MISSING`, `RATE_LIMITED` or `VALIDATION_FAILED`. An ID that belongs to another Tenant returns 404.
 
+## Python SDK
+
+`sdk/python` is `agentpay-guard-sdk`, a library that needs only `httpx`: one call asks, waits for approval and pays.
+
+```python
+from agentpay_guard import Guard, Merchant, Money
+
+guard = Guard(api_key="apg_test_...", base_url="https://your-guard.example.com")
+result = guard.pay("cust-1001", Money(1250_00, "INR"), Merchant("m_1", "FreshMart", "5411"),
+                   instruction="Buy my usual groceries")
+print(result.status, result.reason_codes)  # paid | pending | declined | expired | blocked
+```
+
+`pay` takes the Payer by your own ref (`payer_ref`, ADR-0042), checks the Intent when you give an `instruction`, asks for a Decision, waits for an approval on a step_up, and creates the Payment only for an allow or an approved step_up. Retrying a purchase with the same `idempotency_key` never pays twice. Use a `decide`-only key, ideally bound to one Agent (`create-key --agent`): the SDK refuses a wider one and has no call that resolves consent. `verify_webhook(raw_body, signature_header, secret)` checks a Tenant webhook. See `sdk/python/README.md` and its Claude Agent SDK and OpenAI Agents examples. The wheel builds with `cd sdk/python && uv build`; it is not published to PyPI.
+
 ## Connecting an MCP host
 
 An Agent that runs in an MCP host (Claude Desktop, Claude Code, an agent framework) can ask for a Decision without you writing an HTTP client. The host launches the MCP server, `python -m guard_mcp`, as a local process over stdio. Each tool is one call to the API above, so the API's rules apply unchanged: the Tenant comes from the key, writes need an idempotency key, and every Decision writes its Audit record (ADR-0029).

@@ -42,7 +42,7 @@ packages = ["api", "core", "adapters", "workflows", "agents", "evals", "demo", "
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-extend-exclude = ["migrations/versions", "tests/architecture/fixtures", "web"]
+extend-exclude = ["migrations/versions", "tests/architecture/fixtures", "web", "sdk/python/examples"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "RUF"]
@@ -54,11 +54,13 @@ ignore = []
 [tool.mypy]
 python_version = "3.12"
 strict = true
-packages = ["api", "core", "adapters", "workflows", "agents", "evals", "demo", "demo_runner", "guard_mcp", "loadtest"]
+packages = ["api", "core", "adapters", "workflows", "agents", "evals", "demo", "demo_runner", "guard_mcp", "loadtest", "agentpay_guard"]
+mypy_path = "sdk/python"
 plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["sdk/python"]
 addopts = "-q -m 'not perf and not contract and not workflow and not parity'"
 markers = [
     "perf: latency budgets; run with `uv run pytest -m perf -s`",
