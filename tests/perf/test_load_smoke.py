@@ -16,6 +16,7 @@ from adapters.system_clock import SystemClock
 from api.admin import create_tenant
 from api.main import create_app
 from loadtest.__main__ import load
+from loadtest.report import Run, RunSetup
 from loadtest.targets import LoadTenant
 from tests.conftest import make_settings
 from tests.perf.test_latency import _served
@@ -86,3 +87,41 @@ def test_a_remote_base_url_sends_nothing() -> None:
             )
         )
     assert made == []
+
+
+def test_the_runner_hands_back_the_run_it_measured(served: tuple[str, PostgresStore]) -> None:
+    base_url, store = served
+    runs: list[Run] = []
+
+    def make_tenant(name: str) -> LoadTenant:
+        _, agent_key, tenant_key = create_tenant(store, name, live=False, clock=SystemClock())
+        return LoadTenant(name=name, agent_key=agent_key, tenant_key=tenant_key)
+
+    code = asyncio.run(
+        load(
+            base_url,
+            rate=20,
+            duration=2,
+            warmup=0.5,
+            tenants=2,
+            mandates=2,
+            make_tenant=make_tenant,
+            out=lambda _: None,
+            budget_ms=5_000,
+            setup=RunSetup(
+                date="2026-12-24",
+                commit="abc1234",
+                host_cpus=4,
+                host="test host",
+                api_workers=1,
+                db_pool="test pool",
+            ),
+            record=runs.append,
+        )
+    )
+
+    assert code == 0 and len(runs) == 1
+    run = runs[0]
+    assert (run.rate, run.tenants, run.mandates_per_tenant, run.api_workers) == (20, 2, 2, 1)
+    assert run.passed and run.errors == 0 and run.count > 0
+    assert "2 Audit chain(s) verified" in run.integrity
