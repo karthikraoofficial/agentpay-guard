@@ -42,6 +42,7 @@ from core.domain.parties import (
 from core.domain.payments import Payment, PaymentId, RailEvent
 from core.domain.rails import RailName
 from core.domain.refunds import Refund, RefundId
+from core.domain.sandbox import SandboxSeed, TenantProfile
 from core.domain.voids import Void
 from core.domain.webhooks import WebhookEndpoint
 from core.ports import (
@@ -53,6 +54,12 @@ from core.ports import (
     TenantId,
     UnitOfWork,
 )
+
+
+@dataclass
+class _Sandbox:
+    created_at: datetime
+    keys_issued_at: datetime | None = None
 
 
 @dataclass
@@ -582,6 +589,8 @@ class InMemoryUnitOfWork:
         self._console_users: dict[str, ConsoleUser] = {}  # by email
         self._sign_in_links: dict[str, SignInLink] = {}
         self._console_sessions: dict[str, ConsoleSession] = {}
+        self._sandboxes: dict[TenantId, _Sandbox] = {}
+        self._disabled: dict[TenantId, datetime] = {}
         self._claims = _Claims()
         self._commit = threading.Lock()
         # (tenant_id, purpose, UTC day) -> model calls counted (ADR-0020). Kept outside
@@ -721,6 +730,61 @@ class InMemoryUnitOfWork:
                 return False
             self._console_sessions[token_hash] = session.model_copy(update={"ended_at": now})
             return True
+
+    def create_sandbox(self, seed: SandboxSeed) -> bool:
+        with self._commit:
+            if seed.owner.email in self._console_users or seed.tenant_id in self._tenants:
+                return False
+            data = _TenantData()
+            data.payers[seed.payer.payer_id] = seed.payer
+            data.agents[seed.agent.agent_id] = seed.agent
+            data.templates[seed.template.template_id] = seed.template
+            data.mandates[seed.mandate.mandate_id] = seed.mandate
+            self._tenants[seed.tenant_id] = data
+            self._console_users[seed.owner.email] = seed.owner
+            self._sandboxes[seed.tenant_id] = _Sandbox(created_at=seed.created_at)
+            return True
+
+    def sandboxes_created_since(self, since: datetime) -> int:
+        return sum(1 for s in self._sandboxes.values() if s.created_at >= since)
+
+    def tenant_profile(self, tenant_id: TenantId) -> TenantProfile | None:
+        if tenant_id not in self._tenants:
+            return None
+        sandbox = self._sandboxes.get(tenant_id)
+        return TenantProfile(
+            tenant_id=tenant_id,
+            sandbox=sandbox is not None,
+            disabled_at=self._disabled.get(tenant_id),
+        )
+
+    def claim_sandbox_keys(self, tenant_id: TenantId, at: datetime) -> bool:
+        with self._commit:
+            sandbox = self._sandboxes.get(tenant_id)
+            if sandbox is None or sandbox.keys_issued_at or tenant_id in self._disabled:
+                return False
+            sandbox.keys_issued_at = at
+            return True
+
+    def idle_sandboxes(self, since: datetime) -> list[TenantId]:
+        idle = [
+            (s.created_at, tenant_id)
+            for tenant_id, s in self._sandboxes.items()
+            if tenant_id not in self._disabled
+            and s.created_at < since
+            and not any(d.decided_at >= since for d in self._tenants[tenant_id].decisions.values())
+        ]
+        return [tenant_id for _, tenant_id in sorted(idle)]
+
+    def disable_tenant(self, tenant_id: TenantId, at: datetime) -> int:
+        with self._commit:
+            self._disabled.setdefault(tenant_id, at)
+            revoked = 0
+            for key_hash, details in list(self._key_details.items()):
+                if details.tenant_id == tenant_id and details.revoked_at is None:
+                    self._key_details[key_hash] = details.model_copy(update={"revoked_at": at})
+                    revoked += 1
+            return revoked
 
     def consent_link(self, token_hash: str) -> ConsentLink | None:
         for data in list(self._tenants.values()):

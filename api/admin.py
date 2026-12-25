@@ -57,8 +57,17 @@ from core.domain.parties import (
 )
 from core.domain.payments import PaymentId
 from core.domain.rails import RailName
+from core.domain.sandbox import idle_since
 from core.pack_verify import verify_pack
-from core.ports import Clock, ConsoleDirectory, PaymentRail, TenantDirectory, TenantId, UnitOfWork
+from core.ports import (
+    Clock,
+    ConsoleDirectory,
+    PaymentRail,
+    SandboxDirectory,
+    TenantDirectory,
+    TenantId,
+    UnitOfWork,
+)
 from core.settings import get_settings
 from core.unknown_debits import fail_unknown_debit
 
@@ -214,6 +223,24 @@ def fail_unknown_debit_command(
     return NOT_FOUND if outcome.refusal == "not_found" else DIFFERENT
 
 
+def disable_idle_sandboxes(
+    directory: SandboxDirectory, clock: Clock, out: Out, *, dry_run: bool = False
+) -> int:
+    """Disable every sandbox with no Decision in 30 days, made more than 30 days ago (#386,
+    ADR-0045): each key is revoked at once. Nothing is deleted, and its Audit chain still
+    verifies. Returns how many were disabled (or would be, with `dry_run`)."""
+    now = clock.now()
+    idle = directory.idle_sandboxes(idle_since(now))
+    for tenant_id in idle:
+        if dry_run:
+            out(f"would disable {tenant_id}")
+        else:
+            revoked = directory.disable_tenant(tenant_id, now)
+            out(f"disabled {tenant_id}: {revoked} key(s) revoked")
+    out(f"{len(idle)} idle sandbox Tenant(s){' (dry run)' if dry_run else ''}")
+    return len(idle)
+
+
 def _reason(value: str) -> str:
     if not value.strip():
         raise argparse.ArgumentTypeError("a reason is required")
@@ -261,6 +288,11 @@ def main(argv: list[str] | None = None) -> int:
         type=_reason,
         help="why, for the Audit record only: e.g. what the rail's support said",
     )
+    idle = commands.add_parser(
+        "disable-idle-sandboxes",
+        help="disable sandbox Tenants with no Decision in 30 days (keys revoked, nothing deleted)",
+    )
+    idle.add_argument("--dry-run", action="store_true", help="list them; change nothing")
     args = parser.parse_args(argv)
 
     settings = get_settings()
@@ -271,6 +303,9 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.command == "verify":
         return verify_chain(store, TenantId(args.tenant), print)
+    if args.command == "disable-idle-sandboxes":
+        disable_idle_sandboxes(store, SystemClock(), print, dry_run=args.dry_run)
+        return 0
     if args.command == "fail-unknown-debit":
         return fail_unknown_debit_command(
             store,
