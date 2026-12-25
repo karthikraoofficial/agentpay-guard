@@ -188,6 +188,13 @@
       ]
     },
     {
+      "id": "sdk-python",
+      "label": "sdk/python (Python SDK)",
+      "phase": "3 Async & API",
+      "description": "The Python library a company's agent code calls: one call to ask, wait for approval and pay, and a check for signed webhooks. It needs only httpx, and holds a key that can't approve anything.",
+      "cmd": "uv run ruff check sdk && uv run python -m compileall -q sdk/python/agentpay_guard"
+    },
+    {
       "id": "demo-runner",
       "label": "demo_runner (Demo runner)",
       "phase": "3 Async & API",
