@@ -141,6 +141,21 @@ console_sessions = Table(
     ),
 )
 
+# Who accepted which version of the live terms, and when (#388, ADR-0046). The first
+# acceptance of a version stands; rows are only ever added.
+live_terms_acceptances = Table(
+    "live_terms_acceptances",
+    metadata,
+    Column("tenant_id", String, ForeignKey("tenants.tenant_id"), primary_key=True),
+    Column("version", String, primary_key=True),
+    Column("terms_hash", String, nullable=False),
+    Column("user_id", String, nullable=False),
+    Column("accepted_at", DateTime(timezone=True), nullable=False),
+    ForeignKeyConstraint(
+        ["tenant_id", "user_id"], ["console_users.tenant_id", "console_users.user_id"]
+    ),
+)
+
 mandate_templates = Table(
     "mandate_templates",
     metadata,
