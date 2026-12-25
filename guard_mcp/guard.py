@@ -14,7 +14,13 @@ HOW_TO_FIX = (
 
 
 class KeyRefused(Exception):
-    """Why the server won't start. Never holds the key."""
+    """Why the server won't start (or, at /mcp, won't answer). Never holds the key.
+    `status` and `code` are what the remote endpoint answers with (#379)."""
+
+    def __init__(self, message: str, *, status: int = 403, code: str = "MCP_KEY_REFUSED") -> None:
+        super().__init__(message)
+        self.status = status
+        self.code = code
 
 
 async def check_key(http: httpx.AsyncClient) -> None:
@@ -25,15 +31,23 @@ async def check_key(http: httpx.AsyncClient) -> None:
     except httpx.HTTPError as error:
         raise KeyRefused(
             f"Couldn't reach AgentPay Guard at {http.base_url} ({type(error).__name__}). "
-            "Check AGENTPAY_MCP_API_BASE_URL and that the API is running."
+            "Check AGENTPAY_MCP_API_BASE_URL and that the API is running.",
+            status=502,
+            code="API_UNREACHABLE",
         ) from None
     if response.status_code == 401:
         raise KeyRefused(
             "The API refused AGENTPAY_MCP_API_KEY: it isn't a key it knows. "
-            + HOW_TO_FIX.format(tenant="<tenant_id>")
+            + HOW_TO_FIX.format(tenant="<tenant_id>"),
+            status=401,
+            code="UNAUTHENTICATED",
         )
     if response.status_code != 200:
-        raise KeyRefused(f"GET /v1/api-keys/self answered HTTP {response.status_code}.")
+        raise KeyRefused(
+            f"GET /v1/api-keys/self answered HTTP {response.status_code}.",
+            status=502,
+            code=f"HTTP_{response.status_code}",
+        )
     details = response.json()
     scopes = sorted(details.get("scopes", []))
     if scopes != ["decide"]:
@@ -41,5 +55,6 @@ async def check_key(http: httpx.AsyncClient) -> None:
             f"AGENTPAY_MCP_API_KEY holds the scopes {', '.join(scopes) or 'none'}. The MCP "
             "server needs a key with exactly the decide scope, so an Agent can't approve its "
             "own step_up or change its own Mandate (ADR-0011). "
-            + HOW_TO_FIX.format(tenant=details.get("tenant_id", "<tenant_id>"))
+            + HOW_TO_FIX.format(tenant=details.get("tenant_id", "<tenant_id>")),
+            code="MCP_KEY_TOO_WIDE",
         )

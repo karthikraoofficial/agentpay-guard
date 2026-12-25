@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from pydantic import BaseModel
 from sqlalchemy import create_engine
 from starlette.middleware.cors import CORSMiddleware
+from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from adapters.email.smtp import email_sender as build_email_sender
@@ -61,6 +62,7 @@ from core.ports import (
 from core.rail_breaker import RailBreaker
 from core.rail_routing import RoutedRail
 from core.settings import Settings, get_settings
+from guard_mcp.remote import RemoteMcp
 from workflows.client import TemporalWorkflow
 
 
@@ -165,6 +167,8 @@ def create_app(
         app.include_router(demo_controls.router)
         # Real card mode (#301, ADR-0035): for the same Tenant, when Razorpay is reachable.
         app.include_router(card_registrations.router)
+    # Remote MCP (#379, ADR-0044): each request calls this same app with its own key.
+    app.router.routes.append(Route("/mcp", RemoteMcp(app), methods=["GET", "POST", "DELETE"]))
     app.add_middleware(_LinkCors, origin=settings.web_origin)
 
     @app.get("/healthz", tags=["ops"])
