@@ -7,11 +7,13 @@ from fastapi import Depends, Header, Request
 
 from api.errors import ApiError
 from api.rate_window import RateWindow
+from core.domain.console import ConsoleSessionGrant, hash_console_token
 from core.domain.parties import AgentId, ApiKeyGrant, ApiKeyScope, hash_api_key
 from core.policy.packs import LoadedPack
 from core.ports import (
     CardCheckout,
     Clock,
+    ConsoleDirectory,
     EmailSender,
     EventBus,
     IdempotencyKey,
@@ -30,7 +32,7 @@ from core.rail_breaker import RailBreaker
 from core.settings import Settings
 
 
-class Store(UnitOfWork, TenantDirectory, EventBus, ModelCallCounter, Protocol):
+class Store(UnitOfWork, TenantDirectory, ConsoleDirectory, EventBus, ModelCallCounter, Protocol):
     """What the API needs from storage: tenant-scoped transactions, key lookup, the
     outbox the relay reads, and the Model spend cap's counts."""
 
@@ -204,4 +206,25 @@ SecretBoxDep = Annotated[SecretBox, Depends(get_secret_box)]
 EmailSenderDep = Annotated[EmailSender, Depends(get_email_sender)]
 WebhookSenderDep = Annotated[WebhookSender, Depends(get_webhook_sender)]
 PingLimitDep = Annotated[RateWindow, Depends(get_ping_limit)]
+
+
+def console_session(
+    store: Annotated[Store, Depends(get_store)],
+    clock: Annotated[Clock, Depends(get_clock)],
+    console_session: Annotated[str | None, Header(alias="Console-Session")] = None,
+) -> ConsoleSessionGrant:
+    """The live Console session that signed the request (#384). It reads only the
+    Console-Session header, so an API key sent there, or a session sent as a Bearer key,
+    is refused: the two credentials never stand in for each other."""
+    grant = (
+        None
+        if not console_session
+        else store.console_session(hash_console_token(console_session), clock.now())
+    )
+    if grant is None:
+        raise ApiError(401, "UNAUTHENTICATED", "Send a live session as `Console-Session`.")
+    return grant
+
+
+ConsoleSessionDep = Annotated[ConsoleSessionGrant, Depends(console_session)]
 IdemKey = Annotated[IdempotencyKey, Depends(idempotency_key)]

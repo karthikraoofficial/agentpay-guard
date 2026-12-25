@@ -30,6 +30,12 @@ from core.domain.consent import (
     ConsentResolution,
     ConsentStatus,
 )
+from core.domain.console import (
+    ConsoleSession,
+    ConsoleSessionGrant,
+    ConsoleUser,
+    SignInLink,
+)
 from core.domain.decisions import AuditRecordId, Decision, DecisionId
 from core.domain.demo_controls import DemoControl, DemoControlKind
 from core.domain.disputes import Dispute, DisputeId, ReviewLink
@@ -679,6 +685,35 @@ class UnitOfWork(Protocol):
     idempotency entry are stored together or not at all (ADR-0004)."""
 
     def transaction(self, tenant_id: TenantId) -> AbstractContextManager[TenantTransaction]: ...
+
+
+class ConsoleDirectory(Protocol):
+    """Console users, sign-in links and sessions (#384). Like API keys and Consent links these
+    are looked up before a Tenant is known, so none of it is tenant-scoped; every row still
+    carries its tenant_id. Tokens are stored as hashes only."""
+
+    def add_console_user(self, user: ConsoleUser) -> bool:
+        """False if there is no such Tenant, or the email already belongs to a user."""
+        ...
+
+    def console_user_by_email(self, email: str) -> ConsoleUser | None: ...
+
+    def add_sign_in_link(self, link: SignInLink) -> None:
+        """Store a link, revoking the user's earlier unused ones."""
+        ...
+
+    def redeem_sign_in_link(self, token_hash: str, now: datetime) -> ConsoleUser | None:
+        """Use a link: its user if it is unused, unrevoked and unexpired, and mark it used in
+        the same step, so two requests can't both redeem it. None otherwise."""
+        ...
+
+    def add_console_session(self, session: ConsoleSession) -> None: ...
+
+    def console_session(self, token_hash: str, now: datetime) -> ConsoleSessionGrant | None:
+        """The live session a token hash names: not ended, not expired."""
+        ...
+
+    def end_console_session(self, token_hash: str, now: datetime) -> bool: ...
 
 
 class TenantDirectory(Protocol):

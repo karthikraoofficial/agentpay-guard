@@ -134,6 +134,9 @@ class Settings(BaseSettings):
     # holds across API workers (#385). A safety net far above ordinary use, not a throttle;
     # the hosted demo sets it lower. Past it, POST /v1/decisions answers 429 RATE_LIMITED.
     decision_rate_limit_per_minute: int = Field(default=60_000, ge=1)
+    # How long a Console session lasts after sign-in (#384). The emailed link itself always
+    # lasts 15 minutes.
+    console_session_hours: int = Field(default=12, ge=1, le=168)
     # Email, for the Console's sign-in links (#383). Without a mail server every send is
     # refused, and the app still starts. A server needs a From address.
     smtp_host: str | None = None

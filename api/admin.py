@@ -7,6 +7,9 @@
   exactly those scopes. With `--agent <id>` the key speaks for that one Agent: its
   requests need no agent_id, and another one is refused (#375). Exit 3 if there is no
   such Tenant, or the Agent isn't one of its own.
+- `create-console-user --tenant <id> --email <email> [--role owner|member]`: adds a person who
+  can sign in to the Console by emailed link (#384). Exit 3 if there is no such Tenant or the
+  email is already a user.
 - Keys are live (`apg_live_`) when `AGENTPAY_ENV=production`, test (`apg_test_`)
   otherwise. `--test` on either command issues test keys even in production: the hosted
   demo runs with env=production, and its Demo runner takes only test keys (ADR-0031).
@@ -32,6 +35,7 @@ import argparse
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
+from pydantic import ValidationError
 from sqlalchemy import create_engine
 
 from adapters.postgres.store import PostgresStore
@@ -39,6 +43,7 @@ from adapters.rails import build_rails
 from adapters.system_clock import SystemClock
 from core.audit_inspection import replay_record as inspect_replay
 from core.audit_inspection import verify_tenant_chain
+from core.domain.console import ConsoleRole, ConsoleUser, ConsoleUserId
 from core.domain.decisions import AuditRecordId
 from core.domain.disputes import DisputeId
 from core.domain.parties import (
@@ -53,7 +58,7 @@ from core.domain.parties import (
 from core.domain.payments import PaymentId
 from core.domain.rails import RailName
 from core.pack_verify import verify_pack
-from core.ports import Clock, PaymentRail, TenantDirectory, TenantId, UnitOfWork
+from core.ports import Clock, ConsoleDirectory, PaymentRail, TenantDirectory, TenantId, UnitOfWork
 from core.settings import get_settings
 from core.unknown_debits import fail_unknown_debit
 
@@ -78,6 +83,24 @@ def create_tenant(
     if agent_key is None or tenant_key is None:  # the Tenant was created just above
         raise RuntimeError(f"Tenant {tenant_id} vanished while its keys were issued")
     return tenant_id, agent_key, tenant_key
+
+
+def create_console_user(
+    directory: ConsoleDirectory, tenant_id: TenantId, email: str, role: ConsoleRole, clock: Clock
+) -> ConsoleUser | None:
+    """Add a Console user (#384). None if there is no such Tenant, the email isn't an
+    address, or the email already belongs to a user: one email is one user, in one Tenant."""
+    try:
+        user = ConsoleUser(
+            user_id=ConsoleUserId(new_id("usr")),
+            tenant_id=tenant_id,
+            email=email,
+            role=role,
+            created_at=clock.now(),
+        )
+    except ValidationError:
+        return None
+    return user if directory.add_console_user(user) else None
 
 
 def create_key(
@@ -212,6 +235,12 @@ def main(argv: list[str] | None = None) -> int:
     key.add_argument("--scopes", required=True, type=_scope_list)
     key.add_argument("--agent", help="bind the key to this Agent (an agent_id of the Tenant)")
     key.add_argument("--test", action="store_true", help=test_help)
+    user = commands.add_parser(
+        "create-console-user", help="add a person who can sign in to the Console"
+    )
+    user.add_argument("--tenant", required=True)
+    user.add_argument("--email", required=True)
+    user.add_argument("--role", choices=("owner", "member"), default="owner")
     rep = commands.add_parser("replay", help="re-run a recorded Decision and compare bytes")
     rep.add_argument("audit_record_id")
     rep.add_argument("--tenant", required=True)
@@ -256,6 +285,15 @@ def main(argv: list[str] | None = None) -> int:
         return verify_pack_command(
             store, TenantId(args.tenant), args.dispute_id, settings.policy_packs_dir, print
         )
+    if args.command == "create-console-user":
+        made = create_console_user(
+            store, TenantId(args.tenant), args.email, args.role, SystemClock()
+        )
+        if made is None:
+            print(f"No Tenant {args.tenant}, or {args.email} isn't an email or is already a user.")
+            return NOT_FOUND
+        print(f"console user {made.user_id} ({made.role}): {made.email}")
+        return 0
     live = settings.env == "production" and not args.test
     if args.command == "create-key":
         issued = create_key(
