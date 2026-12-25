@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from datetime import timedelta
 
 from fastapi import FastAPI
+from guard_mcp.remote import RemoteMcp
 from pydantic import BaseModel
 from sqlalchemy import create_engine
 from starlette.middleware.cors import CORSMiddleware
@@ -62,7 +63,6 @@ from core.ports import (
 from core.rail_breaker import RailBreaker
 from core.rail_routing import RoutedRail
 from core.settings import Settings, get_settings
-from guard_mcp.remote import RemoteMcp
 from workflows.client import TemporalWorkflow
 
 

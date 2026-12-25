@@ -5,6 +5,7 @@ can't pass vacuously."""
 from pathlib import Path
 
 from tests.architecture.rules import (
+    MCP_PACKAGE,
     environment_reads,
     imports_from,
     impure_engine,
@@ -23,16 +24,19 @@ CODE_DIRS = [
     "agents",
     "evals",
     "migrations",
-    "guard_mcp",
+    MCP_PACKAGE,
     "demo",
     "demo_runner",
 ]
 # The MCP server is a thin client over the HTTP API (#242): it never decides or stores
-# anything itself, so it imports none of these.
-MCP_FORBIDDEN = ("core.policy", "api", "adapters", "workflows", "agents", "evals")
+# anything itself, and is installed on its own with no server code (#378), so it imports
+# none of these.
+MCP_FORBIDDEN = ("core", "api", "adapters", "workflows", "agents", "evals", "demo")
+# The MCP package's own settings: it has no core.settings to read (#378).
+MCP_SETTINGS = f"{MCP_PACKAGE}/settings.py"
 # The demo's step engine and the Demo runner are HTTP clients of the API too (#273,
 # ADR-0031): no model call of their own, no store, no engine.
-DEMO_FORBIDDEN = (*MCP_FORBIDDEN, "anthropic")
+DEMO_FORBIDDEN = ("core.policy", "api", "adapters", "workflows", "agents", "evals", "anthropic")
 SETTINGS = "core/settings.py"
 
 
@@ -49,7 +53,9 @@ def test_core_imports_no_vendor_sdk() -> None:
 
 
 def test_environment_read_only_in_settings() -> None:
-    violations = environment_reads(REPO, CODE_DIRS, SETTINGS)
+    server = [d for d in CODE_DIRS if d != MCP_PACKAGE]
+    violations = environment_reads(REPO, server, SETTINGS)
+    violations += environment_reads(REPO, [MCP_PACKAGE], MCP_SETTINGS)
     assert not violations, "Use core.settings instead:\n" + _report(list(violations))
 
 
@@ -115,8 +121,8 @@ def test_vendor_home_rule_flags_imports_outside_the_adapter() -> None:
     }
 
 
-def test_the_mcp_server_is_a_thin_client_and_core_never_imports_it() -> None:
-    violations = imports_from(REPO, ["guard_mcp"], MCP_FORBIDDEN)
+def test_the_mcp_package_imports_no_server_code_and_core_never_imports_it() -> None:
+    violations = imports_from(REPO, [MCP_PACKAGE], MCP_FORBIDDEN)
     violations += imports_from(REPO, ["core"], ("guard_mcp",))
     assert violations == [], _report(violations)
 
@@ -136,5 +142,6 @@ def test_the_mcp_boundary_rule_flags_each_forbidden_import() -> None:
     assert found == {
         ("guard_mcp/server.py", "imports core.policy.engine"),
         ("guard_mcp/server.py", "imports api.deps"),
+        ("guard_mcp/server.py", "imports core.domain.decisions"),
         ("core/hook.py", "imports guard_mcp.tools"),
     }

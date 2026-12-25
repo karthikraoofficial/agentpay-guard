@@ -22,7 +22,15 @@ dependencies = [
     "httpx>=0.28",
     "cryptography>=43",
     "mcp>=1.20",
+    # The MCP server, its own package (#378), served at /mcp by the API (ADR-0044).
+    "agentpay-guard-mcp",
 ]
+
+[tool.uv.workspace]
+members = ["packages/agentpay-guard-mcp"]
+
+[tool.uv.sources]
+agentpay-guard-mcp = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -37,7 +45,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["api", "core", "adapters", "workflows", "agents", "evals", "demo", "demo_runner", "guard_mcp", "loadtest"]
+packages = ["api", "core", "adapters", "workflows", "agents", "evals", "demo", "demo_runner", "loadtest"]
 
 [tool.ruff]
 line-length = 100
@@ -55,7 +63,7 @@ ignore = []
 python_version = "3.12"
 strict = true
 packages = ["api", "core", "adapters", "workflows", "agents", "evals", "demo", "demo_runner", "guard_mcp", "loadtest", "agentpay_guard"]
-mypy_path = "sdk/python"
+mypy_path = "sdk/python:packages/agentpay-guard-mcp/src"
 plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
