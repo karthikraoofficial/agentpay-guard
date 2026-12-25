@@ -151,6 +151,9 @@ def impure_engine(root: Path) -> list[Violation]:
     return found
 
 
+# The MCP server's package (#378): installed on its own, so it can't import the server.
+MCP_PACKAGE = "packages/agentpay-guard-mcp/src/guard_mcp"
+
 # Non-negotiable 2, one step further: a vendor SDK lives in exactly one adapter, so
 # swapping the vendor means replacing one directory. Add an entry when an adapter lands.
 VENDOR_HOMES = {
@@ -158,9 +161,9 @@ VENDOR_HOMES = {
     "opentelemetry": "adapters/otel",
     # The workflow, its activities, the Workflow port adapter and the worker.
     "temporalio": "workflows",
-    # The MCP server, a driving adapter beside the API (#242).
-    "mcp": "guard_mcp",
-    "mcp_types": "guard_mcp",
+    # The MCP server, a driving adapter beside the API (#242), packaged on its own (#378).
+    "mcp": MCP_PACKAGE,
+    "mcp_types": MCP_PACKAGE,
 }
 
 

@@ -5,10 +5,10 @@ from pathlib import Path
 from typing import get_args
 
 import pytest
+from guard_mcp.tools import TOOLS
 
 from demo.modes import MODE_REASONS, in_mode, mode_reasons_text, why_not
 from demo.scenario import SCHEMA, AgentTool, PaymentMode, Scenario, catalogue, schema_text
-from guard_mcp.tools import TOOLS
 
 
 def test_the_committed_schema_is_the_models() -> None:

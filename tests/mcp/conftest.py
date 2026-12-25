@@ -14,14 +14,14 @@ from typing import Any
 import httpx
 import httpx2
 import pytest
+from guard_mcp.http import api_client
+from guard_mcp.server import start
+from guard_mcp.settings import McpSettings
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from mcp_types import CallToolResult
 from pydantic import SecretStr
 
-from core.settings import McpSettings
-from guard_mcp.http import api_client
-from guard_mcp.server import start
 from tests.api.conftest import Api, api  # noqa: F401  (the fixture, for tests here)
 
 BASE_URL = "http://guard.test"

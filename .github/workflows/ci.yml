@@ -78,6 +78,15 @@ jobs:
             -e GRAFANA_OTLP_ENDPOINT=https://otlp-gateway-prod-ap-south-1.grafana.net/otlp -e GRAFANA_OTLP_AUTH=YTpi \
             "$image" validate --config=/cfg/otel-collector.yaml --config=/cfg/otel-collector.langfuse.yaml --config=/cfg/otel-collector.grafana.yaml
 
+      - name: MCP package builds and installs on its own, with no server code (#378)
+        run: |
+          (cd packages/agentpay-guard-mcp && uv build --wheel -o "$RUNNER_TEMP/mcp-dist")
+          uv venv "$RUNNER_TEMP/mcp-venv" --python 3.12
+          uv pip install --python "$RUNNER_TEMP/mcp-venv/bin/python" "$RUNNER_TEMP"/mcp-dist/*.whl
+          cd "$RUNNER_TEMP"
+          mcp-venv/bin/python -I -c "import guard_mcp.server, guard_mcp.remote, guard_mcp.tools as t; [x.input_schema() for x in t.TOOLS]; import importlib.util as u; assert not [m for m in ('core', 'api', 'adapters', 'fastapi', 'sqlalchemy') if u.find_spec(m)]"
+          test -x mcp-venv/bin/agentpay-guard-mcp
+
       - name: Migrations
         run: uv run alembic upgrade head
 

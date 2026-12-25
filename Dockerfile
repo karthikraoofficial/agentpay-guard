@@ -7,7 +7,9 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never PYTHONUNBU
 WORKDIR /app
 # Dependencies first, so a code change doesn't reinstall them.
 COPY pyproject.toml uv.lock ./
-RUN uv sync --locked --no-dev --no-install-project
+# The MCP server is a workspace member (#378): its pyproject is needed to resolve.
+COPY packages/agentpay-guard-mcp/pyproject.toml packages/agentpay-guard-mcp/
+RUN uv sync --locked --no-dev --no-install-workspace
 COPY . .
 RUN uv sync --locked --no-dev
 

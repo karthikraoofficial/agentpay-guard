@@ -177,7 +177,7 @@ print(result.status, result.reason_codes)  # paid | pending | declined | expired
 
 ## Connecting an MCP host
 
-An Agent that runs in an MCP host (Claude Desktop, Claude Code, an agent framework) can ask for a Decision without you writing an HTTP client. There are two ways in, with the same tools. The API serves MCP itself at `/mcp` over streamable HTTP, so a host needs only the URL and a key (ADR-0044). Or the host launches the MCP server, `python -m guard_mcp`, as a local process over stdio (ADR-0029). Either way each tool is one call to the API above, made with your key, so the API's rules apply unchanged: the Tenant comes from the key, writes need an idempotency key, the Decision rate limit counts each call, and every Decision writes its Audit record.
+An Agent that runs in an MCP host (Claude Desktop, Claude Code, an agent framework) can ask for a Decision without you writing an HTTP client. There are two ways in, with the same tools. The API serves MCP itself at `/mcp` over streamable HTTP, so a host needs only the URL and a key (ADR-0044). Or the host launches the MCP server, `agentpay-guard-mcp`, as a local process over stdio (ADR-0029). The server is its own package in [packages/agentpay-guard-mcp](packages/agentpay-guard-mcp/README.md) (#378). It needs only `mcp`, `httpx` and `pydantic-settings` and imports nothing from the server, so it installs without a clone. Either way each tool is one call to the API above, made with your key, so the API's rules apply unchanged: the Tenant comes from the key, writes need an idempotency key, the Decision rate limit counts each call, and every Decision writes its Audit record.
 
 Give it a key with only the `decide` scope. The stdio server checks its key with `GET /v1/api-keys/self` at startup, and exits with a message unless the scopes are exactly `decide`. `/mcp` makes the same check on every request: no key or an unknown or revoked one gets `401 UNAUTHENTICATED`, and a key with more than `decide` gets `403 MCP_KEY_TOO_WIDE`, before any tool runs. A key that could also resolve consent would let a prompt-injected Agent approve its own step_up (ADR-0011). The agent key `create-tenant` prints is decide-only, or issue one:
 
@@ -200,8 +200,8 @@ Local over stdio, with Claude Desktop (`claude_desktop_config.json`), or any hos
 {
   "mcpServers": {
     "agentpay-guard": {
-      "command": "uv",
-      "args": ["run", "--directory", "/path/to/agentpay-guard", "python", "-m", "guard_mcp"],
+      "command": "uvx",
+      "args": ["--from", "/path/to/agentpay-guard/packages/agentpay-guard-mcp", "agentpay-guard-mcp"],
       "env": {
         "AGENTPAY_MCP_API_BASE_URL": "http://localhost:8000",
         "AGENTPAY_MCP_API_KEY": "apg_test_..."
@@ -216,10 +216,10 @@ Claude Code:
 ```bash
 claude mcp add agentpay-guard \
   -e AGENTPAY_MCP_API_BASE_URL=http://localhost:8000 -e AGENTPAY_MCP_API_KEY=apg_test_... \
-  -- uv run --directory /path/to/agentpay-guard python -m guard_mcp
+  -- uvx --from /path/to/agentpay-guard/packages/agentpay-guard-mcp agentpay-guard-mcp
 ```
 
-For the stdio server, `AGENTPAY_MCP_HTTP_TIMEOUT_SECONDS` (default 10) bounds each API call. The settings can also go in the repo's `.env`, since `uv run --directory` starts the server there.
+`uvx` builds and runs the package from that folder, or from a wheel: `cd packages/agentpay-guard-mcp && uv build` makes one, and `pip install <wheel>` puts `agentpay-guard-mcp` on the PATH. It isn't on PyPI yet; once it is, the command is `uvx agentpay-guard-mcp`. For the stdio server, `AGENTPAY_MCP_HTTP_TIMEOUT_SECONDS` (default 10) bounds each API call. The settings can also go in a `.env` in the folder the server starts in. The write tools' input schemas are the API's request models, generated into the package's `tool_schemas.json`. `uv run python -m api.mcp_schemas --write` regenerates it, and a test fails when it is stale.
 
 | Tool | Calls | Does |
 | --- | --- | --- |
@@ -320,7 +320,7 @@ Allow, step-up and block count decision-stage cases; approval re-checks are labe
 | `workflows/` | Temporal: the `step_up_consent` and `dispute_pack` workflows, their activities, the Workflow port adapter and the worker (the only code that imports `temporalio`) |
 | `agents/` | The dispute evidence agent: tools and versioned prompts |
 | `policy_packs/` | Released policy packs and their hash manifest |
-| `guard_mcp/` | The MCP server: a thin client over the API for an Agent's MCP host, on a `decide`-only key: over stdio (`python -m guard_mcp`, ADR-0029), or served by the API at `/mcp` (`guard_mcp/remote.py`, ADR-0044) |
+| `packages/agentpay-guard-mcp/` | The MCP server (`guard_mcp`), its own package with no server code (#378): a thin client over the API for an Agent's MCP host, on a `decide`-only key: over stdio (`agentpay-guard-mcp`, ADR-0029), or served by the API at `/mcp` (`guard_mcp/remote.py`, ADR-0044). A uv workspace member, so the API imports it |
 | `demo/` | The Scenario catalogue (`demo/scenarios/`, its model and schema), the step engine that plays a Scenario over HTTP, and the demo CLI (`python -m demo`), which also runs the four original journeys (2, 3 and 4 as Scenarios E1, G1 and H1) |
 | `demo_runner/` | The Demo runner: plays Scenarios for the web app's demo page, holding the Demo Tenant's keys (`python -m demo_runner`, ADR-0031) |
 | `evals/` | Labelled golden cases and the eval gate; the live Intent check eval set |
