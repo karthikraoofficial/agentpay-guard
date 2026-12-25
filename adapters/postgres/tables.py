@@ -16,6 +16,7 @@ from sqlalchemy import (
     MetaData,
     String,
     Table,
+    UniqueConstraint,
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
@@ -92,6 +93,22 @@ idempotency_keys = Table(
     Column("created_at", DateTime(timezone=True), nullable=False),
 )
 
+mandate_templates = Table(
+    "mandate_templates",
+    metadata,
+    Column("tenant_id", String, ForeignKey("tenants.tenant_id"), primary_key=True),
+    Column("template_id", String, primary_key=True),
+    Column("name", String, nullable=False),
+    Column("currency", String(3), nullable=False),
+    Column("per_txn_cap_minor", BigInteger, nullable=False),
+    Column("monthly_cap_minor", BigInteger, nullable=False),
+    Column("allowed_mccs", ARRAY(String), nullable=False),
+    Column("validity_days", Integer, nullable=False),
+    Column("allowed_agent_ids", ARRAY(String), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    UniqueConstraint("tenant_id", "name", name="mandate_templates_name_unique"),
+)
+
 mandates = Table(
     "mandates",
     metadata,
@@ -118,7 +135,13 @@ mandates = Table(
     Column("rail_display", String, nullable=True),
     # The Rail token's Instrument kind (#302); NULL on a card, as on every older Mandate.
     Column("rail_instrument_kind", String, nullable=True),
+    # The Mandate template these terms came from (#382); the terms above are complete anyway.
+    Column("template_id", String, nullable=True),
     ForeignKeyConstraint(["tenant_id", "payer_id"], ["payers.tenant_id", "payers.payer_id"]),
+    ForeignKeyConstraint(
+        ["tenant_id", "template_id"],
+        ["mandate_templates.tenant_id", "mandate_templates.template_id"],
+    ),
     CheckConstraint("rail_instrument_kind = 'upi_once'", name="mandates_rail_instrument_kind"),
     CheckConstraint(
         "(rail IS NULL) = (rail_customer_ref IS NULL) AND (rail IS NULL) = (rail_token_ref IS NULL)"

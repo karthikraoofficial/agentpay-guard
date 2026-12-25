@@ -37,6 +37,7 @@ from adapters.postgres.tables import (
     evidence_packs,
     idempotency_keys,
     intent_checks,
+    mandate_templates,
     mandates,
     model_calls,
     outbox_events,
@@ -66,7 +67,14 @@ from core.domain.disputes import Dispute, DisputeId, Reviewer, ReviewLink, SignO
 from core.domain.evidence import EvidencePack
 from core.domain.idempotency import IdempotencyKey, IdempotencyRecord
 from core.domain.intents import IntentCheck, IntentContent, IntentId
-from core.domain.mandates import ConsentEvidence, Mandate, MandateId, RevokedBy
+from core.domain.mandate_templates import MandateTemplate
+from core.domain.mandates import (
+    ConsentEvidence,
+    Mandate,
+    MandateId,
+    MandateTemplateId,
+    RevokedBy,
+)
 from core.domain.money import Money
 from core.domain.parties import (
     Agent,
@@ -192,6 +200,45 @@ class PostgresTransaction:
             query = query.where(tuple_(mandates.c.created_at, mandates.c.mandate_id) < before)
         query = query.order_by(mandates.c.created_at.desc(), mandates.c.mandate_id.desc())
         return [_mandate(r) for r in self._conn.execute(query.limit(limit)).mappings()]
+
+    def add_mandate_template(self, template: MandateTemplate) -> bool:
+        self._own(template.tenant_id)
+        taken = self._conn.execute(
+            select(mandate_templates.c.template_id).where(
+                mandate_templates.c.tenant_id == self._tenant_id,
+                mandate_templates.c.name == template.name,
+            )
+        ).first()
+        if taken:
+            return False
+        self._conn.execute(insert(mandate_templates).values(**_template_row(template)))
+        return True
+
+    def get_mandate_template(self, template_id: MandateTemplateId) -> MandateTemplate | None:
+        return self._template_where(mandate_templates.c.template_id == template_id)
+
+    def find_mandate_template(self, name: str) -> MandateTemplate | None:
+        return self._template_where(mandate_templates.c.name == name)
+
+    def _template_where(self, condition: ColumnElement[bool]) -> MandateTemplate | None:
+        row = (
+            self._conn.execute(
+                select(mandate_templates).where(
+                    mandate_templates.c.tenant_id == self._tenant_id, condition
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+        return None if row is None else _template(row)
+
+    def list_mandate_templates(self) -> list[MandateTemplate]:
+        rows = self._conn.execute(
+            select(mandate_templates)
+            .where(mandate_templates.c.tenant_id == self._tenant_id)
+            .order_by(mandate_templates.c.created_at, mandate_templates.c.template_id)
+        ).mappings()
+        return [_template(r) for r in rows]
 
     def fitting_mandates(
         self, payer_ref: str, agent_id: AgentId, currency: str, now: datetime, limit: int
@@ -1499,7 +1546,39 @@ def _mandate_row(m: Mandate) -> dict[str, object]:
         "rail_instrument_kind": (
             "upi_once" if m.rail_token and m.rail_token.instrument_kind == "upi_once" else None
         ),
+        "template_id": m.template_id,
     }
+
+
+def _template_row(t: MandateTemplate) -> dict[str, object]:
+    return {
+        "tenant_id": t.tenant_id,
+        "template_id": t.template_id,
+        "name": t.name,
+        "currency": t.currency,
+        "per_txn_cap_minor": t.per_txn_cap.minor,
+        "monthly_cap_minor": t.monthly_cap.minor,
+        "allowed_mccs": list(t.allowed_mccs),
+        "validity_days": t.validity_days,
+        "allowed_agent_ids": list(t.allowed_agent_ids),
+        "created_at": t.created_at,
+    }
+
+
+def _template(row: RowMapping) -> MandateTemplate:
+    currency = row["currency"]
+    return MandateTemplate(
+        template_id=row["template_id"],
+        tenant_id=row["tenant_id"],
+        name=row["name"],
+        currency=currency,
+        per_txn_cap=Money(minor=row["per_txn_cap_minor"], currency=currency),
+        monthly_cap=Money(minor=row["monthly_cap_minor"], currency=currency),
+        allowed_mccs=tuple(row["allowed_mccs"]),
+        validity_days=row["validity_days"],
+        allowed_agent_ids=tuple(row["allowed_agent_ids"]),
+        created_at=row["created_at"],
+    )
 
 
 def _mandate(row: RowMapping) -> Mandate:
@@ -1524,6 +1603,7 @@ def _mandate(row: RowMapping) -> Mandate:
         created_at=row["created_at"],
         revoked_by=row["revoked_by"],
         revoked_at=row["revoked_at"],
+        template_id=row["template_id"],
         rail_token=None
         if row["rail"] is None
         else RailToken(

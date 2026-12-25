@@ -42,6 +42,9 @@ _Avoid_: Test tenant, sandbox tenant, public tenant
 A Payer's standing permission for named Agents to spend within stated limits.
 _Avoid_: Authorisation, consent, policy
 
+**Mandate template**:
+A Tenant's named caps, MCC list, validity length and allowed Agents, from which it grants Mandates without repeating the terms. Never edited; new terms are a new template. A Mandate made from one is complete and immutable like any other, and records its `template_id`. Consent evidence is never part of a template: the Tenant attests it for each Payer (ADR-0005).
+
 **Mandate status**:
 Whether a Mandate can be used at a given moment: active, revoked, expired or not yet valid. Worked out from the time it is read, never stored, except that Revocation is recorded.
 _Avoid_: State, lifecycle

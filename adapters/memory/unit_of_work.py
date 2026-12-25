@@ -21,7 +21,8 @@ from core.domain.disputes import Dispute, DisputeId, ReviewLink
 from core.domain.evidence import EvidencePack
 from core.domain.idempotency import IdempotencyKey, IdempotencyRecord
 from core.domain.intents import IntentCheck, IntentId
-from core.domain.mandates import Mandate, MandateId, RevokedBy
+from core.domain.mandate_templates import MandateTemplate
+from core.domain.mandates import Mandate, MandateId, MandateTemplateId, RevokedBy
 from core.domain.parties import (
     Agent,
     AgentId,
@@ -73,6 +74,7 @@ class _TenantData:
     refunds: dict[RefundId, Refund] = field(default_factory=dict)
     demo_controls: list[DemoControl] = field(default_factory=list)
     decision_windows: dict[int, int] = field(default_factory=dict)
+    templates: dict[MandateTemplateId, MandateTemplate] = field(default_factory=dict)
 
     def copy(self) -> "_TenantData":
         return _TenantData(
@@ -97,6 +99,7 @@ class _TenantData:
             dict(self.refunds),
             list(self.demo_controls),
             dict(self.decision_windows),
+            dict(self.templates),
         )
 
 
@@ -185,6 +188,22 @@ class InMemoryTransaction:
         if before is not None:
             rows = [m for m in rows if (m.created_at, m.mandate_id) < before]
         return rows[:limit]
+
+    def add_mandate_template(self, template: MandateTemplate) -> bool:
+        self._own(template.tenant_id)
+        if any(t.name == template.name for t in self._data.templates.values()):
+            return False
+        self._data.templates[template.template_id] = template
+        return True
+
+    def get_mandate_template(self, template_id: MandateTemplateId) -> MandateTemplate | None:
+        return self._data.templates.get(template_id)
+
+    def find_mandate_template(self, name: str) -> MandateTemplate | None:
+        return next((t for t in self._data.templates.values() if t.name == name), None)
+
+    def list_mandate_templates(self) -> list[MandateTemplate]:
+        return sorted(self._data.templates.values(), key=lambda t: (t.created_at, t.template_id))
 
     def fitting_mandates(
         self, payer_ref: str, agent_id: AgentId, currency: str, now: datetime, limit: int

@@ -31,6 +31,7 @@ from api.routes import (
     demo_controls,
     disputes,
     intents,
+    mandate_templates,
     mandates,
     parties,
     payments,
@@ -144,6 +145,7 @@ def create_app(
     app.include_router(api_keys.router)
     app.include_router(parties.router)
     app.include_router(mandates.router)
+    app.include_router(mandate_templates.router)
     app.include_router(decisions.router)
     app.include_router(intents.router)
     app.include_router(consent_requests.router)

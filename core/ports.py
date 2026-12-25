@@ -37,7 +37,8 @@ from core.domain.evidence import EvidencePack
 from core.domain.idempotency import IdempotencyKey as IdempotencyKey  # re-exported
 from core.domain.idempotency import IdempotencyRecord
 from core.domain.intents import IntentCheck, IntentId
-from core.domain.mandates import Mandate, MandateId, RevokedBy
+from core.domain.mandate_templates import MandateTemplate
+from core.domain.mandates import Mandate, MandateId, MandateTemplateId, RevokedBy
 from core.domain.money import Money
 from core.domain.parties import (
     Agent,
@@ -407,6 +408,18 @@ class TenantTransaction(Protocol):
     ) -> list[Mandate]:
         """A Payer's Mandates, newest first by (created_at, mandate_id), strictly older
         than `before` when given."""
+        ...
+
+    def add_mandate_template(self, template: MandateTemplate) -> bool:
+        """Store a template. False if the Tenant already has one of that name."""
+        ...
+
+    def get_mandate_template(self, template_id: MandateTemplateId) -> MandateTemplate | None: ...
+
+    def find_mandate_template(self, name: str) -> MandateTemplate | None: ...
+
+    def list_mandate_templates(self) -> list[MandateTemplate]:
+        """All the Tenant's templates, oldest first."""
         ...
 
     def fitting_mandates(
