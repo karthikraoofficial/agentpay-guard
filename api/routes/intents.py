@@ -29,6 +29,7 @@ from api.deps import (
 )
 from api.errors import ApiError
 from api.idempotency import request_hash, run_idempotent
+from api.mandate_resolution import resolve_mandate
 from api.payability import demo_tenant
 from core.demo_controls import control_for
 from core.domain.decisions import LineItem, Merchant
@@ -98,9 +99,12 @@ def create_intent(
     agent_id = agent_for_request(bound, body.agent_id)
 
     def write(now: datetime) -> tuple[int, IntentCreated]:
-        mandate = tx.get_mandate(body.mandate_id)
+        mandate_id = resolve_mandate(
+            tx, body.mandate_id, body.payer_ref, agent_id, body.quoted_total.currency, now
+        )
+        mandate = tx.get_mandate(mandate_id)
         if mandate is None:
-            raise ApiError(404, "MANDATE_NOT_FOUND", f"No Mandate {body.mandate_id}.")
+            raise ApiError(404, "MANDATE_NOT_FOUND", f"No Mandate {mandate_id}.")
         if tx.get_agent(agent_id) is None:
             raise ApiError(404, "AGENT_NOT_FOUND", f"No Agent {agent_id}.")
         content = body.content()

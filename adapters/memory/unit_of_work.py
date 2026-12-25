@@ -205,6 +205,22 @@ class InMemoryTransaction:
     def list_mandate_templates(self) -> list[MandateTemplate]:
         return sorted(self._data.templates.values(), key=lambda t: (t.created_at, t.template_id))
 
+    def fitting_mandates(
+        self, payer_ref: str, agent_id: AgentId, currency: str, now: datetime, limit: int
+    ) -> list[Mandate]:
+        payer = self.find_payer_by_external_ref(payer_ref)
+        if payer is None:
+            return []
+        fitting = (
+            m
+            for m in self._data.mandates.values()
+            if m.payer_id == payer.payer_id
+            and m.currency == currency
+            and agent_id in m.allowed_agent_ids
+            and m.status(now) == "active"
+        )
+        return sorted(fitting, key=lambda m: (m.created_at, m.mandate_id))[:limit]
+
     def lock_mandate(self, mandate_id: MandateId) -> Mandate | None:
         return self._data.mandates.get(mandate_id)
 

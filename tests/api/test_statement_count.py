@@ -57,3 +57,17 @@ def test_a_step_up_runs_no_more_than_the_pinned_statements(counted: tuple[Pay, C
 
     assert body["outcome"] == "step_up", body
     assert len(counter.statements) <= STEP_UP_STATEMENTS, len(counter.statements)
+
+
+def test_an_allow_by_payer_ref_costs_one_statement_more(counted: tuple[Pay, Counter]) -> None:
+    """The ref is resolved by one extra lookup (#376, ADR-0042)."""
+    from tests.api.test_payer_ref_decisions import ask_ref, grant, with_ref
+
+    pay, counter = counted
+    grant(pay, with_ref(pay))
+    counter.statements.clear()
+
+    body = ask_ref(pay).json()
+
+    assert body["outcome"] == "allow"
+    assert len(counter.statements) <= ALLOW_STATEMENTS + 1, len(counter.statements)

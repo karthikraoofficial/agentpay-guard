@@ -422,6 +422,14 @@ class TenantTransaction(Protocol):
         """All the Tenant's templates, oldest first."""
         ...
 
+    def fitting_mandates(
+        self, payer_ref: str, agent_id: AgentId, currency: str, now: datetime, limit: int
+    ) -> list[Mandate]:
+        """The active Mandates (not revoked, valid at `now`) of the Payer with this external
+        ref that list this Agent, in this currency: at most `limit`, oldest first. One
+        statement. Empty when the ref names no Payer (#376)."""
+        ...
+
     def lock_mandate(self, mandate_id: MandateId) -> Mandate | None:
         """Read a Mandate and hold it until this transaction ends, so Decisions on one
         Mandate run one after another. Always taken before the chain head."""

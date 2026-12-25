@@ -14,7 +14,7 @@ from pydantic import (
 
 from core.domain.mandates import MandateId, Mcc
 from core.domain.money import Money
-from core.domain.parties import AgentId, TenantId
+from core.domain.parties import AgentId, ExternalRef, TenantId
 
 DecisionId = NewType("DecisionId", str)
 AuditRecordId = NewType("AuditRecordId", str)
@@ -90,7 +90,10 @@ class DecisionCreate(_Frozen):
     that `agent_id` may be left out by a key bound to one Agent (#375). The API fills it in
     and the engine, the Audit record and replay only ever see the full AgentPaymentRequest."""
 
-    mandate_id: MandateId
+    # Exactly one of these names the Mandate: its id, or the company's own ref for the Payer,
+    # from which the API picks the one active Mandate that fits (#376).
+    mandate_id: MandateId | None = None
+    payer_ref: ExternalRef | None = None
     agent_id: AgentId | None = None
     amount: Money
     merchant: Merchant
@@ -100,13 +103,20 @@ class DecisionCreate(_Frozen):
     agent_reasoning: Annotated[str, StringConstraints(max_length=1000)] | None = None
 
     @model_validator(mode="after")
-    def _positive(self) -> Self:
+    def _valid(self) -> Self:
         if self.amount.minor <= 0:
             raise ValueError("amount must be positive")
+        if (self.mandate_id is None) == (self.payer_ref is None):
+            raise ValueError("send exactly one of mandate_id and payer_ref")
         return self
 
-    def request_for(self, agent_id: AgentId) -> AgentPaymentRequest:
-        return AgentPaymentRequest.model_validate({**dict(self), "agent_id": agent_id})
+    def request_for(self, agent_id: AgentId, mandate_id: MandateId) -> AgentPaymentRequest:
+        """The full request the engine and the Audit record see, once the API has settled
+        which Agent and which Mandate."""
+        fields = {k: v for k, v in dict(self).items() if k != "payer_ref"}
+        return AgentPaymentRequest.model_validate(
+            {**fields, "agent_id": agent_id, "mandate_id": mandate_id}
+        )
 
 
 class RuleResult(_Frozen):
