@@ -28,6 +28,7 @@ from core.domain.disputes import Dispute, DisputeId, ReviewLink
 from core.domain.evidence import EvidencePack
 from core.domain.idempotency import IdempotencyKey, IdempotencyRecord
 from core.domain.intents import IntentCheck, IntentId
+from core.domain.live_terms import LiveTermsAcceptance
 from core.domain.mandate_templates import MandateTemplate
 from core.domain.mandates import Mandate, MandateId, MandateTemplateId, RevokedBy
 from core.domain.parties import (
@@ -615,6 +616,7 @@ class InMemoryUnitOfWork:
         self._console_sessions: dict[str, ConsoleSession] = {}
         self._sandboxes: dict[TenantId, _Sandbox] = {}
         self._disabled: dict[TenantId, datetime] = {}
+        self._live_terms: dict[tuple[TenantId, str], LiveTermsAcceptance] = {}
         self._claims = _Claims()
         self._commit = threading.Lock()
         # (tenant_id, purpose, UTC day) -> model calls counted (ADR-0020). Kept outside
@@ -758,6 +760,17 @@ class InMemoryUnitOfWork:
                 return False
             self._console_sessions[token_hash] = session.model_copy(update={"ended_at": now})
             return True
+
+    def accept_live_terms(self, acceptance: LiveTermsAcceptance) -> LiveTermsAcceptance:
+        with self._commit:
+            return self._live_terms.setdefault(
+                (acceptance.tenant_id, acceptance.version), acceptance
+            )
+
+    def live_terms_acceptance(
+        self, tenant_id: TenantId, version: str
+    ) -> LiveTermsAcceptance | None:
+        return self._live_terms.get((tenant_id, version))
 
     def create_sandbox(self, seed: SandboxSeed) -> bool:
         with self._commit:

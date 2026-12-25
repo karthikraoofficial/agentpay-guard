@@ -41,6 +41,7 @@ from adapters.postgres.tables import (
     evidence_packs,
     idempotency_keys,
     intent_checks,
+    live_terms_acceptances,
     mandate_templates,
     mandates,
     model_calls,
@@ -78,6 +79,7 @@ from core.domain.disputes import Dispute, DisputeId, Reviewer, ReviewLink, SignO
 from core.domain.evidence import EvidencePack
 from core.domain.idempotency import IdempotencyKey, IdempotencyRecord
 from core.domain.intents import IntentCheck, IntentContent, IntentId
+from core.domain.live_terms import LiveTermsAcceptance
 from core.domain.mandate_templates import MandateTemplate
 from core.domain.mandates import (
     ConsentEvidence,
@@ -1340,6 +1342,38 @@ class PostgresStore:
                 .returning(console_sessions.c.token_hash)
             ).first()
         return ended is not None
+
+    def accept_live_terms(self, acceptance: LiveTermsAcceptance) -> LiveTermsAcceptance:
+        row = acceptance.model_dump(exclude={"email"})
+        with self._engine.begin() as conn:
+            conn.execute(pg_insert(live_terms_acceptances).values(**row).on_conflict_do_nothing())
+        stood = self.live_terms_acceptance(acceptance.tenant_id, acceptance.version)
+        if stood is None:
+            raise RuntimeError(f"Live terms acceptance for {acceptance.tenant_id} not stored")
+        return stood
+
+    def live_terms_acceptance(
+        self, tenant_id: TenantId, version: str
+    ) -> LiveTermsAcceptance | None:
+        a = live_terms_acceptances.c
+        query = (
+            select(
+                a.tenant_id,
+                a.version,
+                a.terms_hash,
+                a.user_id,
+                a.accepted_at,
+                console_users.c.email,
+            )
+            .join(
+                console_users,
+                (console_users.c.tenant_id == a.tenant_id) & (console_users.c.user_id == a.user_id),
+            )
+            .where(a.tenant_id == tenant_id, a.version == version)
+        )
+        with self._read() as conn:
+            row = conn.execute(query).mappings().one_or_none()
+        return None if row is None else LiveTermsAcceptance.model_validate(dict(row))
 
     def create_sandbox(self, seed: SandboxSeed) -> bool:
         try:
