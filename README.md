@@ -175,6 +175,22 @@ print(result.status, result.reason_codes)  # paid | pending | declined | expired
 
 `pay` takes the Payer by your own ref (`payer_ref`, ADR-0042), checks the Intent when you give an `instruction`, asks for a Decision, waits for an approval on a step_up, and creates the Payment only for an allow or an approved step_up. Retrying a purchase with the same `idempotency_key` never pays twice. Use a `decide`-only key, ideally bound to one Agent (`create-key --agent`): the SDK refuses a wider one and has no call that resolves consent. `verify_webhook(raw_body, signature_header, secret)` checks a Tenant webhook. See `sdk/python/README.md` and its Claude Agent SDK and OpenAI Agents examples. The wheel builds with `cd sdk/python && uv build`; it is not published to PyPI.
 
+## TypeScript SDK
+
+`sdk/typescript` is the same library for Node 18+ (`agentpay-guard-sdk` on npm, once published; it is not yet). It has no runtime dependencies, only `fetch` and Node's `crypto`, and ships ESM and CommonJS builds.
+
+```ts
+import { Guard, money } from "agentpay-guard-sdk";
+
+const guard = new Guard("apg_test_...", { baseUrl: "https://your-guard.example.com" });
+const result = await guard.pay("cust-1001", money(1250_00, "INR"),
+  { id: "m_1", name: "FreshMart", mcc: "5411" },
+  { instruction: "Buy my usual groceries" });
+console.log(result.status, result.reasonCodes); // paid | pending | declined | expired | blocked
+```
+
+It behaves as the Python SDK does: `pay`, `resume`, the typed calls (`checkKey`, `checkIntent`, `requestDecision`, `getDecision`, `createPayment`), the same refusal of a key wider than `decide`, and `verifyWebhook(rawBody, signatureHeader, secret)`. `money` refuses a non-integer amount. Its tests run the Python SDK's scenarios against the real app: `cd sdk/typescript && npm ci && npm test` starts `uv run python -m tests.sdk.ts_harness`, the app on the memory store with test-only setup routes, from the repo root. CI runs them in its `sdk-typescript` job. The package is marked `private`, so `npm publish` refuses until that is removed on purpose.
+
 ## Connecting an MCP host
 
 An Agent that runs in an MCP host (Claude Desktop, Claude Code, an agent framework) can ask for a Decision without you writing an HTTP client. The host launches the MCP server, `python -m guard_mcp`, as a local process over stdio. Each tool is one call to the API above, so the API's rules apply unchanged: the Tenant comes from the key, writes need an idempotency key, and every Decision writes its Audit record (ADR-0029).

@@ -31,6 +31,7 @@ Run from the repo root. These are the same commands CI runs.
 - Run the API: `uv run uvicorn api.main:asgi_app --factory --reload` (health: `/healthz`, docs: `/docs`)
 - Run the consent worker (Temporal consent and Dispute pack workflows, activities, outbox relay, and the Payment debit step and reconciliation sweep, which are off on the mock rail unless `AGENTPAY_MOCK_SETTLE_AFTER_SECONDS` is set (ADR-0019); needs local infra): `uv run python -m workflows.worker`
 - Python SDK (#380; `sdk/python`, needs only `httpx`): its tests are `uv run pytest tests/sdk`, run against the real app in process; build the wheel with `cd sdk/python && uv build` (never published without asking)
+- TypeScript SDK (#381; `sdk/typescript`, no runtime dependencies, ESM and CJS): `cd sdk/typescript && npm ci && npm run typecheck && npm test`. The tests start the real app on the memory store through `uv run python -m tests.sdk.ts_harness` (test-only `/_harness/...` routes) from the repo root; CI's `sdk-typescript` job runs the same. `private: true` in its package.json keeps it off npm: never publish without asking
 - Run the MCP server (stdio, for an Agent's MCP host; ADR-0029): `uv run python -m guard_mcp`, with `AGENTPAY_MCP_API_BASE_URL` and `AGENTPAY_MCP_API_KEY` set. It exits 1 unless the key holds exactly `decide`. Its tests are ordinary pytest tests in `tests/mcp/`, an in-process MCP client against the real app
 - Lint and format: `uv run ruff check .` and `uv run ruff format --check .`
 - Types: `uv run mypy`

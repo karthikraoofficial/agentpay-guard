@@ -122,6 +122,48 @@ jobs:
       - name: Build
         run: npm run build
 
+  # The TypeScript SDK (#381), tested against the real app on the memory store, which
+  # its tests start through `uv run python -m tests.sdk.ts_harness`. Never published here.
+  sdk-typescript:
+    runs-on: ubuntu-latest
+    env:
+      AGENTPAY_ENV: test
+    defaults:
+      run:
+        working-directory: sdk/typescript
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
+      - name: Install Python 3.12 and dependencies
+        working-directory: .
+        run: |
+          uv python install 3.12
+          uv sync --locked
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: sdk/typescript/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Build (ESM and CJS) and test against the app
+        run: npm test
+
+      - name: Both builds load
+        run: |
+          node -e "require('agentpay-guard-sdk').Guard"
+          node --input-type=module -e "import { Guard } from 'agentpay-guard-sdk'; Guard"
+
 
   deploy:
     runs-on: ubuntu-latest
