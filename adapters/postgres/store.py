@@ -22,6 +22,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import IntegrityError
 
 from adapters.postgres.tables import (
     agents,
@@ -98,6 +99,7 @@ from core.domain.parties import (
 from core.domain.payments import Payment, PaymentId, RailEvent
 from core.domain.rails import RailName, RailToken
 from core.domain.refunds import Refund, RefundId
+from core.domain.sandbox import SandboxSeed, TenantProfile
 from core.domain.voids import Void
 from core.domain.webhooks import WebhookEndpoint
 from core.ports import (
@@ -1289,6 +1291,102 @@ class PostgresStore:
                 .returning(console_sessions.c.token_hash)
             ).first()
         return ended is not None
+
+    def create_sandbox(self, seed: SandboxSeed) -> bool:
+        try:
+            with self._engine.begin() as conn:
+                taken = conn.execute(
+                    select(console_users.c.user_id).where(console_users.c.email == seed.owner.email)
+                ).first()
+                if taken:
+                    return False
+                conn.execute(
+                    insert(tenants).values(
+                        tenant_id=seed.tenant_id,
+                        name=seed.company,
+                        created_at=seed.created_at,
+                        sandbox=True,
+                    )
+                )
+                conn.execute(insert(console_users).values(**seed.owner.model_dump()))
+                tx = PostgresTransaction(conn, seed.tenant_id)
+                tx.add_payer(seed.payer)
+                tx.add_agent(seed.agent)
+                tx.add_mandate_template(seed.template)
+                tx.add_mandate(seed.mandate)
+        except IntegrityError:
+            # Another signup with the same email won the race; its transaction is the one kept.
+            return False
+        return True
+
+    def sandboxes_created_since(self, since: datetime) -> int:
+        with self._read() as conn:
+            count: int = conn.execute(
+                select(func.count())
+                .select_from(tenants)
+                .where(tenants.c.sandbox, tenants.c.created_at >= since)
+            ).scalar_one()
+        return count
+
+    def tenant_profile(self, tenant_id: TenantId) -> TenantProfile | None:
+        with self._read() as conn:
+            row = conn.execute(
+                select(tenants.c.sandbox, tenants.c.disabled_at).where(
+                    tenants.c.tenant_id == tenant_id
+                )
+            ).one_or_none()
+        if row is None:
+            return None
+        return TenantProfile(tenant_id=tenant_id, sandbox=row.sandbox, disabled_at=row.disabled_at)
+
+    def claim_sandbox_keys(self, tenant_id: TenantId, at: datetime) -> bool:
+        with self._engine.begin() as conn:
+            claimed = conn.execute(
+                update(tenants)
+                .where(
+                    tenants.c.tenant_id == tenant_id,
+                    tenants.c.sandbox,
+                    tenants.c.disabled_at.is_(None),
+                    tenants.c.sandbox_keys_issued_at.is_(None),
+                )
+                .values(sandbox_keys_issued_at=at)
+                .returning(tenants.c.tenant_id)
+            ).first()
+        return claimed is not None
+
+    def idle_sandboxes(self, since: datetime) -> list[TenantId]:
+        recent = (
+            select(decisions.c.tenant_id)
+            .where(decisions.c.tenant_id == tenants.c.tenant_id, decisions.c.decided_at >= since)
+            .exists()
+        )
+        query = (
+            select(tenants.c.tenant_id)
+            .where(
+                tenants.c.sandbox,
+                tenants.c.disabled_at.is_(None),
+                tenants.c.created_at < since,
+                ~recent,
+            )
+            .order_by(tenants.c.created_at, tenants.c.tenant_id)
+        )
+        with self._read() as conn:
+            return [TenantId(t) for t in conn.execute(query).scalars()]
+
+    def disable_tenant(self, tenant_id: TenantId, at: datetime) -> int:
+        with self._engine.begin() as conn:
+            conn.execute(
+                update(tenants)
+                .where(tenants.c.tenant_id == tenant_id, tenants.c.disabled_at.is_(None))
+                .values(disabled_at=at)
+            )
+            revoked = conn.execute(
+                update(api_keys)
+                .where(api_keys.c.tenant_id == tenant_id, api_keys.c.revoked_at.is_(None))
+                .values(revoked_at=at)
+                .returning(api_keys.c.key_hash)
+            ).all()
+        return len(revoked)
 
     def consent_link(self, token_hash: str) -> ConsentLink | None:
         query = select(consent_links).where(consent_links.c.token_hash == token_hash)

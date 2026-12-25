@@ -17,6 +17,7 @@ from sqlalchemy import (
     String,
     Table,
     UniqueConstraint,
+    false,
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
@@ -29,6 +30,12 @@ tenants = Table(
     Column("tenant_id", String, primary_key=True),
     Column("name", String, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
+    # Self-serve signup (#386): a sandbox pays only on the mock rail; a disabled Tenant's
+    # keys are all revoked; a sandbox's first keys are shown once, at its first sign-in.
+    Column("sandbox", Boolean, nullable=False, server_default=false()),
+    Column("disabled_at", DateTime(timezone=True), nullable=True),
+    Column("sandbox_keys_issued_at", DateTime(timezone=True), nullable=True),
+    Index("tenants_sandbox_created", "created_at", postgresql_where=text("sandbox")),
 )
 
 api_keys = Table(
