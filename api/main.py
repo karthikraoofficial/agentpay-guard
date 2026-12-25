@@ -122,7 +122,7 @@ def create_app(
     # Only the webhook test ping sends from the API; real events go from the worker's relay.
     app.state.webhook_sender = webhook_sender or HttpWebhookSender()
     app.state.ping_limit = RateWindow(PINGS_PER_WINDOW, PING_WINDOW)
-    app.state.console_limits = ConsoleLimits()
+    app.state.console_limits = ConsoleLimits(settings.signups_per_address_per_hour)
     app.state.card_checkout = card_checkout or build_card_checkout(settings)
     reached: dict[RailName, PaymentRail] = dict(
         rails or ({settings.rail: rail} if rail else build_rails(settings, app.state.store))

@@ -22,6 +22,7 @@ from api.deps import ClockDep, IdemKey, ManageTenant, PackDep, StoreDep, Tenant
 from api.errors import ApiError
 from api.idempotency import request_hash, run_idempotent
 from api.routes.mandate_templates import describe
+from api.sandbox import refuse_real_rail
 from core.domain.mandate_templates import TemplateName
 from core.domain.mandates import (
     ConsentEvidence,
@@ -177,6 +178,7 @@ def create_mandate(
 
     if isinstance(body, MandateCreate):
         supported(body)  # before the idempotency claim, so a refusal leaves the key free
+    refuse_real_rail(store, tenant, body.rail_token)
 
     def write(now: datetime) -> tuple[int, MandateOut]:
         template_id: MandateTemplateId | None = None

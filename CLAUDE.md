@@ -36,6 +36,7 @@ Run from the repo root. These are the same commands CI runs.
 - Types: `uv run mypy`
 - Migrations: `uv run alembic upgrade head`
 - Create a Tenant (prints an agent key and a tenant key once): `uv run python -m api.admin create-tenant <name>`
+- Disable idle sandbox Tenants (self-serve signup, ADR-0045; no Decision in 30 days; every key revoked, nothing deleted): `uv run python -m api.admin disable-idle-sandboxes [--dry-run]`
 - Issue another API key: `uv run python -m api.admin create-key --tenant <id> --scopes decide,consent,manage [--agent <agent_id>]` (any subset; `--agent` binds the key to one of the Tenant's Agents, so `agent_id` is optional in its requests and another one gets `403 AGENT_KEY_MISMATCH`; ADR-0011)
 - Keys are `apg_live_` with `AGENTPAY_ENV=production`, `apg_test_` otherwise; `--test` on either command issues test keys in production too, as the hosted Demo Tenant needs for the Demo runner (ADR-0031)
 - Add a Console user, who can then sign in by emailed link (#384, ADR-0043; needs the email settings): `uv run python -m api.admin create-console-user --tenant <id> --email <email> [--role owner|member]`

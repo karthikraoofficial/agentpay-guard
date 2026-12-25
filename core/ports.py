@@ -60,6 +60,7 @@ from core.domain.parties import TenantId as TenantId  # re-exported for adapters
 from core.domain.payments import Payment, PaymentId, RailEvent
 from core.domain.rails import RailName, RailToken
 from core.domain.refunds import Refund, RefundId, RefundStatus
+from core.domain.sandbox import SandboxSeed, TenantProfile
 from core.domain.voids import Void
 from core.domain.webhooks import TenantEventType, WebhookEndpoint
 
@@ -714,6 +715,36 @@ class ConsoleDirectory(Protocol):
         ...
 
     def end_console_session(self, token_hash: str, now: datetime) -> bool: ...
+
+
+class SandboxDirectory(Protocol):
+    """Sandbox Tenants from self-serve signup (#386, ADR-0045), and whether a Tenant is one."""
+
+    def create_sandbox(self, seed: SandboxSeed) -> bool:
+        """Write the whole seed (Tenant, owner, Payer, Agent, template, Mandate) in one
+        transaction. False if the owner's email already belongs to a Console user, and then
+        nothing is written."""
+        ...
+
+    def sandboxes_created_since(self, since: datetime) -> int: ...
+
+    def tenant_profile(self, tenant_id: TenantId) -> TenantProfile | None:
+        """Whether the Tenant is a sandbox and whether it is disabled. None if no such Tenant."""
+        ...
+
+    def claim_sandbox_keys(self, tenant_id: TenantId, at: datetime) -> bool:
+        """Record that a sandbox's first keys are being issued: True only the first time, for
+        a sandbox that isn't disabled, so its first keys are shown once."""
+        ...
+
+    def idle_sandboxes(self, since: datetime) -> list[TenantId]:
+        """Sandboxes not yet disabled, made before `since`, with no Audit record since then."""
+        ...
+
+    def disable_tenant(self, tenant_id: TenantId, at: datetime) -> int:
+        """Mark the Tenant disabled and revoke every key it holds, at once. Returns how many
+        keys were revoked; disabling again revokes none. Nothing is deleted."""
+        ...
 
 
 class TenantDirectory(Protocol):
