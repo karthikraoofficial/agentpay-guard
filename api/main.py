@@ -28,6 +28,7 @@ from api.routes import (
     consent_links,
     consent_requests,
     console,
+    console_manage,
     decisions,
     demo_controls,
     disputes,
@@ -150,6 +151,7 @@ def create_app(
     app.include_router(mandates.router)
     app.include_router(mandate_templates.router)
     app.include_router(console.router)
+    app.include_router(console_manage.router)
     app.include_router(decisions.router)
     app.include_router(intents.router)
     app.include_router(consent_requests.router)
