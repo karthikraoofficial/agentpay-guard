@@ -34,4 +34,4 @@ Both are test keys. A column records that they were issued, claimed in one `UPDA
 - `tenants` gains `sandbox`, `disabled_at` and `sandbox_keys_issued_at` (migration 0039). The downgrade refuses while any sandbox exists, because forgetting which Tenants are sandboxes would let one reach a real rail.
 - `POST /v1/payments` reads the Tenant's profile once more: one extra statement on that path.
 - The sandbox's Consent evidence says it is a seed (`sandbox seed (#386)`): no real Payer agreed to anything, which is why only the mock rail can be charged.
-- Live keys are a separate decision (#388).
+- Live keys are a separate decision: ADR-0046. A sandbox's owner may mint them after accepting the live terms, and they reach no rail (#388).

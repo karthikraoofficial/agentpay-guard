@@ -43,7 +43,7 @@ from api.deps import (
 from api.errors import ApiError
 from api.idempotency import REPLAYED, request_hash, run_idempotent
 from api.payability import demo_tenant, payable_until
-from api.sandbox import reachable_rails
+from api.sandbox import LiveKey, reachable_rails, refuse_live_key
 from core.charges import apply_charge, record_payment
 from core.demo_controls import control_for
 from core.domain.decisions import DecisionId, PackRef, decision_time
@@ -150,6 +150,7 @@ def create_payment(
     request: Request,
     body: PaymentCreate,
     tenant: DecideTenant,
+    live: LiveKey,
     store: StoreDep,
     clock: ClockDep,
     pack: PackDep,
@@ -159,6 +160,7 @@ def create_payment(
     telemetry: TelemetryDep,
     key: IdemKey,
 ) -> Response:
+    refuse_live_key(live)
     fingerprint = request_hash(request, body)
     made: list[tuple[Payment, RailToken]] = []
     rails = reachable_rails(store, tenant, settings)  # a sandbox's: the mock rail only
@@ -246,6 +248,7 @@ def collect_upi(
     payment_id: str,
     body: UpiCollect,
     tenant: ConsentTenant,
+    live: LiveKey,
     store: StoreDep,
     clock: ClockDep,
     rail: RailDep,
@@ -255,6 +258,7 @@ def collect_upi(
     """The Payer's app sends the UPI address the Payer typed, and the rail asks the Payer
     to approve the Payment (ADR-0034). The address goes to the rail and is kept only
     masked. Like an approval, it takes a `consent` key: the Payer acts, not the Agent."""
+    refuse_live_key(live)
     fingerprint = request_hash(request, body)
     made: list[tuple[Payment, RailToken]] = []
 
@@ -439,6 +443,7 @@ def create_refund(
     payment_id: str,
     body: RefundBody,
     tenant: ManageTenant,
+    live: LiveKey,
     store: StoreDep,
     clock: ClockDep,
     pack: PackDep,
@@ -447,6 +452,7 @@ def create_refund(
     settings: SettingsDep,
     key: IdemKey,
 ) -> Response:
+    refuse_live_key(live)
     fingerprint = request_hash(request, body)
     made: list[tuple[Refund, str | None]] = []
 

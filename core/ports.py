@@ -44,6 +44,7 @@ from core.domain.evidence import EvidencePack
 from core.domain.idempotency import IdempotencyKey as IdempotencyKey  # re-exported
 from core.domain.idempotency import IdempotencyRecord
 from core.domain.intents import IntentCheck, IntentId
+from core.domain.live_terms import LiveTermsAcceptance
 from core.domain.mandate_templates import MandateTemplate
 from core.domain.mandates import Mandate, MandateId, MandateTemplateId, RevokedBy
 from core.domain.money import Money
@@ -725,6 +726,15 @@ class ConsoleDirectory(Protocol):
         ...
 
     def end_console_session(self, token_hash: str, now: datetime) -> bool: ...
+
+    def accept_live_terms(self, acceptance: LiveTermsAcceptance) -> LiveTermsAcceptance:
+        """Record an acceptance of the live terms (#388). The first acceptance of a version
+        by the Tenant stands: accepting it again returns that one and changes nothing."""
+        ...
+
+    def live_terms_acceptance(
+        self, tenant_id: TenantId, version: str
+    ) -> LiveTermsAcceptance | None: ...
 
 
 class SandboxDirectory(Protocol):
