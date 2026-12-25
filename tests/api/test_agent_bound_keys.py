@@ -167,6 +167,6 @@ def test_the_wire_model_has_the_requests_fields_and_only_agent_id_is_optional() 
     from core.domain.decisions import AgentPaymentRequest, DecisionCreate
 
     wire, full = DecisionCreate.model_fields, AgentPaymentRequest.model_fields
-    assert list(wire) == list(full)  # the same fields, in the same order
+    assert [n for n in wire if n != "payer_ref"] == list(full)  # same fields, same order
     differing = {n for n in full if wire[n].is_required() != full[n].is_required()}
-    assert differing == {"agent_id"}
+    assert differing == {"agent_id", "mandate_id"}

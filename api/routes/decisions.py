@@ -27,6 +27,7 @@ from api.deps import (
 )
 from api.errors import ApiError
 from api.idempotency import request_hash, run_idempotent
+from api.mandate_resolution import resolve_mandate
 from api.payability import demo_tenant, payable_until, was_granted, window_end
 from core.decision_rate import window_of
 from core.demo_controls import control_for
@@ -244,11 +245,15 @@ def create_decision(
     key: IdemKey,
 ) -> Response:
     # Before the idempotency claim, so a refused request leaves its key free.
-    body = wire.request_for(agent_for_request(bound, wire.agent_id))
+    agent_id = agent_for_request(bound, wire.agent_id)
     _within_rate_limit(store, tenant, clock, settings)
 
     def write(read_at: datetime) -> tuple[int, DecisionOut]:
         now = decision_time(read_at)
+        mandate_id = resolve_mandate(
+            tx, wire.mandate_id, wire.payer_ref, agent_id, wire.amount.currency, now
+        )
+        body = wire.request_for(agent_id, mandate_id)
         mandate = tx.lock_mandate(body.mandate_id)
         if mandate is None:
             raise ApiError(404, "MANDATE_NOT_FOUND", f"No Mandate {body.mandate_id}.")
@@ -349,7 +354,7 @@ def create_decision(
     started = time.perf_counter()
     with telemetry.start_span("decision", {"tenant_id": tenant}) as span:
         with store.transaction(tenant) as tx:
-            response = run_idempotent(tx, key, request_hash(request, body), clock, write)
+            response = run_idempotent(tx, key, request_hash(request, wire), clock, write)
     if decided:  # after the commit, so the duration is the whole Decision
         elapsed_ms = (time.perf_counter() - started) * 1000
         telemetry.record_metric(DECISION_DURATION, elapsed_ms, {"outcome": decided[0]})

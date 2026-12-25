@@ -11,6 +11,7 @@ from sqlalchemy import (
     RowMapping,
     Select,
     and_,
+    any_,
     delete,
     func,
     insert,
@@ -191,6 +192,32 @@ class PostgresTransaction:
             query = query.where(tuple_(mandates.c.created_at, mandates.c.mandate_id) < before)
         query = query.order_by(mandates.c.created_at.desc(), mandates.c.mandate_id.desc())
         return [_mandate(r) for r in self._conn.execute(query.limit(limit)).mappings()]
+
+    def fitting_mandates(
+        self, payer_ref: str, agent_id: AgentId, currency: str, now: datetime, limit: int
+    ) -> list[Mandate]:
+        query = (
+            select(mandates)
+            .join(
+                payers,
+                and_(
+                    payers.c.tenant_id == mandates.c.tenant_id,
+                    payers.c.payer_id == mandates.c.payer_id,
+                ),
+            )
+            .where(
+                mandates.c.tenant_id == self._tenant_id,
+                payers.c.external_ref == payer_ref,
+                mandates.c.currency == currency,
+                any_(mandates.c.allowed_agent_ids) == agent_id,
+                mandates.c.revoked_at.is_(None),
+                mandates.c.valid_from <= now,
+                mandates.c.expires_at > now,
+            )
+            .order_by(mandates.c.created_at, mandates.c.mandate_id)
+            .limit(limit)
+        )
+        return [_mandate(r) for r in self._conn.execute(query).mappings()]
 
     def lock_mandate(self, mandate_id: MandateId) -> Mandate | None:
         row = (
