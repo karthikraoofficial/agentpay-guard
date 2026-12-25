@@ -195,6 +195,13 @@
       "cmd": "uv run ruff check sdk && uv run python -m compileall -q sdk/python/agentpay_guard"
     },
     {
+      "id": "sdk-typescript",
+      "label": "sdk/typescript (TypeScript SDK)",
+      "phase": "3 Async & API",
+      "description": "The same library for Node: one call to ask, wait for approval and pay, and a check for signed webhooks. No dependencies beyond fetch and Node's crypto.",
+      "cmd": "cd sdk/typescript && npm ci && npm run typecheck && npm run build"
+    },
+    {
       "id": "demo-runner",
       "label": "demo_runner (Demo runner)",
       "phase": "3 Async & API",
