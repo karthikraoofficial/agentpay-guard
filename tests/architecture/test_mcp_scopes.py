@@ -8,11 +8,11 @@ from typing import Any, get_args
 import pytest
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute
+from guard_mcp.tools import TOOLS, Tool
 
 from adapters.memory.unit_of_work import InMemoryUnitOfWork
 from api.deps import ConsentTenant, ManageTenant
 from api.main import create_app
-from guard_mcp.tools import TOOLS, Tool
 from tests.conftest import make_settings
 
 FORBIDDEN = {

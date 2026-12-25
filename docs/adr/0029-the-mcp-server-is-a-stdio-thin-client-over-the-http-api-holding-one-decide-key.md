@@ -8,7 +8,7 @@ The key guard is the part most likely to surprise. A key with `consent` would le
 
 ## Consequences
 
-- **It's a driving adapter, so it isn't under `adapters/`.** `guard_mcp/` sits beside `api/`, registered in the buildviz config. It imports `core.domain` (for the request models) and `core.settings`, and nothing from `core.policy`, `api`, `adapters`, `workflows`, `agents` or `evals`. An architecture test checks this, and that `core/` never imports it. The MCP SDK (`mcp`, `mcp_types`) is imported only here.
+- **It's a driving adapter, so it isn't under `adapters/`.** `guard_mcp/` sits beside `api/`, registered in the buildviz config. It imports `core.domain` (for the request models) and `core.settings`, and nothing from `core.policy`, `api`, `adapters`, `workflows`, `agents` or `evals`. _(Superseded by ADR-0047: it is now its own package, `packages/agentpay-guard-mcp`, importing nothing from the server, with generated tool schemas and its own settings.)_ An architecture test checks this, and that `core/` never imports it. The MCP SDK (`mcp`, `mcp_types`) is imported only here.
 - **Its settings are separate from the API's.** `McpSettings` (`AGENTPAY_MCP_API_BASE_URL`, `AGENTPAY_MCP_API_KEY`, `AGENTPAY_MCP_HTTP_TIMEOUT_SECONDS`) has none of the database, Anthropic or rail settings that `Settings` checks at startup.
 - **Tool input schemas come from the API's request models.** `request_decision` publishes `AgentPaymentRequest`'s JSON schema plus a required `idempotency_key`, which is sent as the `Idempotency-Key` header. No tool takes a Tenant id: the key names the Tenant.
 - **No tool reaches a `consent` or `manage` route.** An architecture test resolves every registered tool to its FastAPI route and fails if that route depends on either scope check.

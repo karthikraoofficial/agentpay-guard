@@ -31,7 +31,7 @@ INSTRUCTIONS = (
 )
 
 # Read once: /mcp builds a server for every request (#379).
-VERSION = version("agentpay-guard")
+VERSION = version("agentpay-guard-mcp")
 
 
 async def start(http: httpx.AsyncClient) -> Server[Any]:

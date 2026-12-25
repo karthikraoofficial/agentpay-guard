@@ -179,14 +179,11 @@
     },
     {
       "id": "mcp",
-      "label": "guard_mcp (MCP server)",
+      "label": "packages/agentpay-guard-mcp (MCP server)",
       "phase": "3 Async & API",
-      "description": "The MCP server an agent's app launches, so the agent can ask for a decision before it pays. It only calls the web service, with a key that can't approve anything.",
-      "cmd": "uv run ruff check guard_mcp && uv run python -m compileall -q guard_mcp",
-      "dependsOn": [
-        "domain",
-        "core-services"
-      ]
+      "description": "The MCP server an agent's app launches, or the API serves at /mcp, so the agent can ask for a decision before it pays. Its own package: it needs only mcp, httpx and pydantic-settings and imports nothing from the server, and only calls the web service, with a key that can't approve anything.",
+      "cmd": "uv run ruff check packages/agentpay-guard-mcp && cd packages/agentpay-guard-mcp && uv build --wheel -o ../../.buildviz/dist",
+      "dependsOn": []
     },
     {
       "id": "sdk-python",

@@ -24,6 +24,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, get_args
 
 import httpx
+from guard_mcp.server import call
+from guard_mcp.tools import TOOLS
 from pydantic import BaseModel
 
 from core.domain.decisions import Merchant
@@ -45,8 +47,6 @@ from demo.scenario import (
     WebhookStep,
 )
 from demo.webhook_inbox import ReceivedEvent, WebhookInbox
-from guard_mcp.server import call
-from guard_mcp.tools import TOOLS
 
 Json = dict[str, Any]
 # Who answers a Payer step: a visitor on the consent screen (the Demo runner and the CLI
