@@ -30,6 +30,9 @@ INSTRUCTIONS = (
     "step_up: only the Payer can."
 )
 
+# Read once: /mcp builds a server for every request (#379).
+VERSION = version("agentpay-guard")
+
 
 async def start(http: httpx.AsyncClient) -> Server[Any]:
     """The server, once the startup key guard has passed. Raises KeyRefused otherwise."""
@@ -60,7 +63,7 @@ def build_server(http: httpx.AsyncClient, tools: Sequence[Tool] = TOOLS) -> Serv
 
     return Server(
         "agentpay-guard",
-        version=version("agentpay-guard"),
+        version=VERSION,
         instructions=INSTRUCTIONS,
         on_list_tools=list_tools,
         on_call_tool=call_tool,

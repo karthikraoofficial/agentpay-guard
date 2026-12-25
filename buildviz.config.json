@@ -161,7 +161,8 @@
         "adapters-postgres",
         "adapters-razorpay",
         "adapters-webhooks",
-        "workflows"
+        "workflows",
+        "mcp"
       ]
     },
     {
