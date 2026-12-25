@@ -34,6 +34,7 @@ from core.domain.console import (
     ConsoleSession,
     ConsoleSessionGrant,
     ConsoleUser,
+    IntegrationProgress,
     SignInLink,
 )
 from core.domain.decisions import AuditRecordId, Decision, DecisionId
@@ -396,6 +397,15 @@ class TenantTransaction(Protocol):
     def get_agent(self, agent_id: AgentId) -> Agent | None: ...
 
     def find_agent_by_external_ref(self, external_ref: str) -> Agent | None: ...
+
+    def list_agents(self) -> list[Agent]:
+        """All the Tenant's Agents, oldest first (#387)."""
+        ...
+
+    def integration_progress(self) -> IntegrationProgress:
+        """The earliest Decision, Payment, webhook endpoint and Tenant webhook delivery the
+        Tenant has, for the Console's checklist (#387). Read from the records themselves."""
+        ...
 
     def set_agent_status(self, agent_id: AgentId, status: AgentStatus) -> Agent | None:
         """Change an Agent's status; None if the Agent isn't in this Tenant."""
@@ -780,6 +790,11 @@ class TenantDirectory(Protocol):
 
     def api_key_details(self, tenant_id: TenantId, key_hash: str) -> ApiKeyDetails | None:
         """A key's non-secret details, read within its own Tenant (key introspection)."""
+        ...
+
+    def list_api_keys(self, tenant_id: TenantId) -> list[ApiKeyDetails]:
+        """Every key the Tenant holds, revoked ones too, oldest first: never a secret or a
+        hash (#387)."""
         ...
 
     def consent_link(self, token_hash: str) -> ConsentLink | None:
