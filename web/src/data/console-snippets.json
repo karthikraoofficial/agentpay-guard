@@ -1,0 +1,43 @@
+{
+  "$comment": "The one source of the Console's copy-paste snippets (#389). {{API_URL}}, {{AGENT_KEY}}, {{PAYER_REF}} and {{WEBHOOK_SECRET}} are filled in with the Tenant's own values. tests/web/test_console_snippets.py checks them against the Python SDK and the MCP server's settings, so they can't drift.",
+  "snippets": [
+    {
+      "id": "remote-mcp",
+      "title": "Remote MCP (Claude Code)",
+      "language": "bash",
+      "note": "Any host that takes a streamable-HTTP URL and a header works the same way. Use a decide-only key.",
+      "template": "claude mcp add --transport http agentpay-guard {{API_URL}}/mcp \\\n  --header \"Authorization: Bearer {{AGENT_KEY}}\""
+    },
+    {
+      "id": "stdio-mcp",
+      "title": "Local MCP over stdio (claude_desktop_config.json)",
+      "language": "json",
+      "note": "agentpay-guard-mcp isn't on PyPI yet: until it is, use \"--from\", \"/path/to/agentpay-guard/packages/agentpay-guard-mcp\" before its name in args.",
+      "template": "{\n  \"mcpServers\": {\n    \"agentpay-guard\": {\n      \"command\": \"uvx\",\n      \"args\": [\"agentpay-guard-mcp\"],\n      \"env\": {\n        \"AGENTPAY_MCP_API_BASE_URL\": \"{{API_URL}}\",\n        \"AGENTPAY_MCP_API_KEY\": \"{{AGENT_KEY}}\"\n      }\n    }\n  }\n}"
+    },
+    {
+      "id": "python-pay",
+      "title": "Python: guard.pay",
+      "language": "python",
+      "note": "The SDK isn't on PyPI yet: until it is, pip install /path/to/agentpay-guard/sdk/python.",
+      "install": "pip install agentpay-guard-sdk",
+      "template": "from agentpay_guard import Guard, Merchant, Money\n\nguard = Guard(api_key=\"{{AGENT_KEY}}\", base_url=\"{{API_URL}}\")\nresult = guard.pay(\n    \"{{PAYER_REF}}\",\n    Money(1250_00, \"INR\"),\n    Merchant(\"m_1\", \"FreshMart\", \"5411\"),\n    instruction=\"Weekly groceries from FreshMart\",\n)\nprint(result.outcome, result.paid, result.reason_codes)"
+    },
+    {
+      "id": "typescript-pay",
+      "title": "TypeScript: guard.pay",
+      "language": "ts",
+      "note": "The SDK isn't on npm yet: until it is, npm install /path/to/agentpay-guard/sdk/typescript.",
+      "install": "npm install agentpay-guard-sdk",
+      "template": "import { Guard, money } from \"agentpay-guard-sdk\";\n\nconst guard = new Guard(\"{{AGENT_KEY}}\", { baseUrl: \"{{API_URL}}\" });\nconst result = await guard.pay(\"{{PAYER_REF}}\", money(1250_00, \"INR\"), {\n  id: \"m_1\",\n  name: \"FreshMart\",\n  mcc: \"5411\",\n});\nconsole.log(result.outcome, result.paid, result.reasonCodes);"
+    },
+    {
+      "id": "python-webhook",
+      "title": "Verify a webhook (Python)",
+      "language": "python",
+      "note": "Verify the raw body exactly as it arrived, before parsing it. Keep the secret on your server only.",
+      "install": "pip install agentpay-guard-sdk",
+      "template": "from agentpay_guard import WebhookVerificationError, verify_webhook\n\nWEBHOOK_SECRET = \"{{WEBHOOK_SECRET}}\"\n\n\ndef handle(raw_body: bytes, signature_header: str) -> None:\n    try:\n        event = verify_webhook(raw_body, signature_header, WEBHOOK_SECRET)\n    except WebhookVerificationError:\n        return  # answer 400: not from AgentPay Guard\n    print(event[\"type\"], event[\"id\"])"
+    }
+  ]
+}
