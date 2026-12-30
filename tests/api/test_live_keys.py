@@ -4,20 +4,34 @@ a rail answers `409 TENANT_RAIL_NOT_CONNECTED`, writes nothing and leaves the De
 to be paid, because this deployment reaches only the mock and Razorpay test rails."""
 
 import hashlib
+import sys
 import uuid
 from typing import Any
 
 import pytest
 
 from core.domain.live_terms import LIVE_TERMS, LIVE_TERMS_VERSION
+from tests.api import test_console_api
 from tests.api.conftest import Api
-from tests.api.test_console_api import EMAIL, Console
+from tests.api.test_console_api import Console
 from tests.api.test_signup import bearer, decide
 from tests.api.test_tenants_payers_agents import assert_problem
 
 # The text of every released version, pinned: a released version never changes, new terms
 # are a new version (as with Policy packs, non-negotiable 6).
 RELEASED = {"1": "3f2aede7cb6102078e29906502dbe5dd1e4a940449848921cf3a413a61590d28"}
+
+
+EMAIL = "owner@acme.example"  # replaced for each test, as in test_console_api
+
+
+@pytest.fixture(autouse=True)
+def _fresh_email(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The Postgres store outlives a test, and an email belongs to one Console user for good:
+    # each test signs up with its own, or it signs in to an earlier test's Tenant.
+    email = f"owner.{uuid.uuid4().hex[:10]}@acme.example"
+    monkeypatch.setattr(test_console_api, "EMAIL", email)
+    monkeypatch.setattr(sys.modules[__name__], "EMAIL", email)
 
 
 @pytest.fixture
