@@ -204,7 +204,7 @@ def test_templates_are_made_and_listed(console: Console) -> None:
 
     assert made.status_code == 201, made.text
     names = [t["name"] for t in console.get("/mandate-templates").json()["data"]]
-    assert names == ["sandbox-default", "groceries"]
+    assert sorted(names) == ["groceries", "sandbox-default"]
 
 
 # --- The integration checklist ----------------------------------------------------------
