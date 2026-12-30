@@ -14,4 +14,4 @@ The key guard is the part most likely to surprise. A key with `consent` would le
 - **No tool reaches a `consent` or `manage` route.** An architecture test resolves every registered tool to its FastAPI route and fails if that route depends on either scope check.
 - **API errors are tool errors that start with the API's code** (`MANDATE_NOT_FOUND: ...`), with the problem body as structured content. A step_up's text tells the Agent that a person must approve it, and not to pay, retry or work around it.
 - **Each call is logged to stderr as one line** with the tool name, HTTP status, Outcome and latency. The key, the arguments and the response body are never logged. stdout is the MCP channel.
-- **A hosted Streamable-HTTP transport and OAuth are out of scope.** Adding them later means a new decision about where the key lives.
+- **A hosted Streamable-HTTP transport and OAuth are out of scope.** Adding them later means a new decision about where the key lives. _(Superseded by ADR-0044: the API serves MCP at `/mcp` on the caller's own decide key, without OAuth.)_

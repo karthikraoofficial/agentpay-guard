@@ -25,7 +25,7 @@ What a Tenant's API key may do: decide (Agent traffic), consent (resolving Conse
 _Avoid_: Role, permission
 
 **MCP server**:
-The process an Agent's MCP host launches (`python -m guard_mcp`) so the Agent can ask for a Decision through tools instead of HTTP. It calls the API with one key that holds exactly the decide scope, and won't start with any other. No tool can resolve a Consent request or change a Mandate.
+What an Agent's MCP host talks to so the Agent can ask for a Decision through tools instead of HTTP: a process the host launches (`python -m guard_mcp`, over stdio), or the API's own `/mcp` endpoint (**remote MCP**, over streamable HTTP). It calls the API with a key that holds exactly the decide scope, and refuses any other: stdio at startup, `/mcp` on every request. No tool can resolve a Consent request or change a Mandate.
 _Avoid_: MCP adapter, MCP plugin, connector
 
 **Disabled agent**:

@@ -1,7 +1,7 @@
 """Latency budgets: decide() p99 < 5 ms; POST /v1/decisions p95 < 150 ms on local
 Postgres; and `request_decision` through the MCP server p95 < 175 ms, the API's budget
-plus 25 ms for the stdio hop (#250). Run with `uv run pytest -m perf -s`; CI runs them as
-their own step.
+plus 25 ms for the stdio hop (#250), and the same through the API's own /mcp endpoint
+(#379). Run with `uv run pytest -m perf -s`; CI runs them as their own step.
 
 The API test sends one request at a time. The test client and the app share one Python
 process, so parallel clients here would mostly measure contention for the interpreter,
@@ -19,11 +19,13 @@ from contextlib import AsyncExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
+import httpx2
 import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 from mcp import Client, StdioServerParameters
 from mcp.client.stdio import get_default_environment, stdio_client
+from mcp.client.streamable_http import streamable_http_client
 from sqlalchemy import create_engine
 
 from adapters.memory.model_gateway import ScriptedGateway
@@ -195,3 +197,35 @@ async def test_request_decision_through_mcp_p95_is_under_175_ms(api: Api, tmp_pa
 
     assert len(samples) == 1_000
     assert _report("request_decision through MCP (stdio + HTTP)", samples)["p95"] < 175
+
+
+@pytest.mark.anyio
+async def test_request_decision_through_remote_mcp_p95_is_under_175_ms(api: Api) -> None:
+    """The same budget through the API's own /mcp endpoint (#379): streamable HTTP to a
+    real local port, which checks the key and calls the app in-process, once per call."""
+    targets = _targets(api)
+    tenants = list(dict.fromkeys(json.dumps(h, sort_keys=True) for h, _ in targets))
+    samples: list[float] = []
+    with _served(api.client.app) as base_url:
+        async with AsyncExitStack() as stack:
+            clients: dict[str, Client] = {}
+            for headers in tenants:
+                key = api.new_key(api.tenant_of(json.loads(headers)), {"decide"})
+                http = await stack.enter_async_context(httpx2.AsyncClient(headers=key))
+                clients[headers] = await stack.enter_async_context(
+                    Client(streamable_http_client(f"{base_url}/mcp", http_client=http))
+                )
+            for i in range(1_100):
+                headers, body = targets[i % len(targets)]
+                client = clients[json.dumps(headers, sort_keys=True)]
+                start = time.perf_counter()
+                result = await client.call_tool(
+                    "request_decision", body | {"idempotency_key": f"remote-perf-{i}"}
+                )
+                elapsed = (time.perf_counter() - start) * 1000
+                assert not result.is_error, result
+                if i >= 100:
+                    samples.append(elapsed)
+
+    assert len(samples) == 1_000
+    assert _report("request_decision through remote MCP (HTTP)", samples)["p95"] < 175
