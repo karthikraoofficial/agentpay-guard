@@ -39,6 +39,8 @@ Enforced by code from the first commit:
 - append-only Audit records (Postgres triggers), with every Decision in the test suite replayed byte for byte;
 - latency budgets (`decide()` p99 < 5 ms, `POST /v1/decisions` p95 < 150 ms, `request_decision` through the MCP server, over stdio and at `/mcp`, p95 < 175 ms) and a zero-mismatch eval gate in CI.
 
+**Integrating an Agent?** [docs/quickstart.md](docs/quickstart.md) goes from signup in the Console to a captured sandbox Payment in five minutes, through the Python or TypeScript SDK or an MCP host.
+
 ## Run it locally
 
 Prerequisites: [uv](https://docs.astral.sh/uv/), Docker Desktop, and Node 22+ for `web/` (what CI runs). On Windows, run the `bash infra/…` scripts from Git Bash. In PowerShell, `bash` is WSL's, which can't see your Windows tools, so use `& "C:\Program Files\Git\bin\bash.exe" infra/<script>.sh` (the scripts say so if you forget, #203).

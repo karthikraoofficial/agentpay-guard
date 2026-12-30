@@ -1,5 +1,5 @@
 {
-  "$comment": "The one source of the Console's copy-paste snippets (#389). {{API_URL}}, {{AGENT_KEY}}, {{PAYER_REF}} and {{WEBHOOK_SECRET}} are filled in with the Tenant's own values. tests/web/test_console_snippets.py checks them against the Python SDK and the MCP server's settings, so they can't drift.",
+  "$comment": "The one source of the Console's copy-paste snippets (#389). {{API_URL}}, {{AGENT_KEY}}, {{PAYER_REF}} and {{WEBHOOK_SECRET}} are filled in with the Tenant's own values. tests/test_web_console_snippets.py checks them against the Python SDK and the MCP server's settings, and sdk/typescript's `npm run check-snippets` type-checks the TypeScript ones against the TypeScript SDK, so they can't drift.",
   "snippets": [
     {
       "id": "remote-mcp",
