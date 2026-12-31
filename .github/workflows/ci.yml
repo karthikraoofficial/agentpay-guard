@@ -93,6 +93,12 @@ jobs:
       - name: Tests
         run: uv run pytest
 
+      - name: Python SDK's tests against its built wheel, not the source (#413)
+        run: |
+          (cd sdk/python && uv build -o "$RUNNER_TEMP/sdk-dist")
+          uvx twine check --strict "$RUNNER_TEMP"/sdk-dist/*
+          uv run --with "$RUNNER_TEMP"/sdk-dist/*.whl pytest tests/sdk -o pythonpath= --sdk-from-wheel -p no:cacheprovider
+
       - name: Evals (fails on any false-allow, false-block or wrong reason code, or a stale Eval report)
         run: uv run python -m evals.run_evals
 

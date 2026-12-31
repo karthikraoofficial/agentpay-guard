@@ -62,7 +62,7 @@ ignore = []
 [tool.mypy]
 python_version = "3.12"
 strict = true
-packages = ["api", "core", "adapters", "workflows", "agents", "evals", "demo", "demo_runner", "guard_mcp", "loadtest", "agentpay_guard"]
+packages = ["api", "core", "adapters", "workflows", "agents", "evals", "demo", "demo_runner", "guard_mcp", "loadtest", "agentpay_guard", "publish"]
 mypy_path = "sdk/python:packages/agentpay-guard-mcp/src"
 plugins = ["pydantic.mypy"]
 

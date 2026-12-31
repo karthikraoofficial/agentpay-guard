@@ -219,6 +219,13 @@
       "cmd": "uv run ruff check loadtest && uv run python -m compileall -q loadtest"
     },
     {
+      "id": "publish",
+      "label": "publish (release check)",
+      "phase": "3 Async & API",
+      "description": "The check the release workflow runs before it publishes a package: the tag names the package and version that was built and tested, and the registry doesn't have that version yet.",
+      "cmd": "uv run ruff check publish && uv run python -m compileall -q publish"
+    },
+    {
       "id": "web",
       "label": "web (Next.js)",
       "phase": "3 Async & API",
@@ -239,7 +246,8 @@
         "demo",
         "demo-runner",
         "mcp",
-        "loadtest"
+        "loadtest",
+        "publish"
       ]
     },
     {
@@ -254,7 +262,8 @@
         "demo",
         "demo-runner",
         "mcp",
-        "loadtest"
+        "loadtest",
+        "publish"
       ],
       "timeoutSec": 600
     },

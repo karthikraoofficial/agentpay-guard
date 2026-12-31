@@ -1,0 +1,160 @@
+# Publishes one package when its Release tag is pushed (#413, ADR-0048). The build is made and
+# tested once; that same artifact goes to TestPyPI, is installed back from there, and waits in
+# the protected `release` environment for the maintainer's approval before it goes to PyPI.
+# Trusted publishing (OIDC): no registry token is stored anywhere. Only the two publish jobs
+# can ask for an OIDC token.
+name: release
+
+on:
+  push:
+    tags:
+      - "sdk-py-v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and test the artifact
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18.7
+        env:
+          POSTGRES_USER: agentpay
+          POSTGRES_PASSWORD: agentpay # CI-only throwaway database
+          POSTGRES_DB: agentpay
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U agentpay -d agentpay"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      AGENTPAY_ENV: test
+      AGENTPAY_DATABASE_URL: postgresql+psycopg://agentpay:agentpay@localhost:5432/agentpay
+      AGENTPAY_TEMPORAL_ADDRESS: localhost:7233
+      AGENTPAY_OTEL_EXPORTER_ENDPOINT: http://localhost:4318
+    outputs:
+      dist_name: ${{ steps.package.outputs.dist_name }}
+      version: ${{ steps.dist.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v7
+
+      - name: Install Python 3.12 and dependencies
+        run: |
+          uv python install 3.12
+          uv sync --locked
+
+      - name: The tag names a package
+        id: package
+        run: uv run python -m publish.check --github-output "$GITHUB_OUTPUT" package "$GITHUB_REF_NAME"
+
+      - name: Build the wheel and sdist
+        env:
+          PACKAGE_PATH: ${{ steps.package.outputs.path }}
+        run: (cd "$PACKAGE_PATH" && uv build -o "$GITHUB_WORKSPACE/dist")
+
+      - name: The build is the tag's version, and neither registry has it yet
+        id: dist
+        run: |
+          uv run python -m publish.check --github-output "$GITHUB_OUTPUT" \
+            dist "$GITHUB_REF_NAME" dist --registry testpypi --registry pypi
+
+      - name: Metadata passes twine's strict check
+        run: uvx twine check --strict dist/*
+
+      - name: The wheel installs and imports in a clean environment, with only its own dependencies
+        run: |
+          uv venv "$RUNNER_TEMP/clean" --python 3.12
+          uv pip install --python "$RUNNER_TEMP/clean/bin/python" dist/*.whl
+          cd "$RUNNER_TEMP"
+          clean/bin/python -I -c "import agentpay_guard as g; print(g.__version__)"
+
+      - name: Migrations
+        run: uv run alembic upgrade head
+
+      - name: tests/sdk against the installed wheel
+        run: uv run --with dist/*.whl pytest tests/sdk -o pythonpath= --sdk-from-wheel -p no:cacheprovider
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  testpypi:
+    name: Rehearse on TestPyPI
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/${{ needs.build.outputs.dist_name }}/${{ needs.build.outputs.version }}/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  testpypi-install:
+    name: Install it back from TestPyPI
+    needs: [build, testpypi]
+    runs-on: ubuntu-latest
+    env:
+      DIST_NAME: ${{ needs.build.outputs.dist_name }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+
+      - uses: astral-sh/setup-uv@v7
+
+      - name: TestPyPI serves the wheel that was tested
+        run: |
+          uv venv "$RUNNER_TEMP/dl" --python 3.12
+          uv pip install --python "$RUNNER_TEMP/dl/bin/python" pip
+          for attempt in 1 2 3 4 5 6; do
+            "$RUNNER_TEMP/dl/bin/python" -m pip download --no-deps --only-binary :all: -d served \
+              --index-url https://test.pypi.org/simple/ "$DIST_NAME==$VERSION" && break
+            sleep 20
+          done
+          test "$(sha256sum served/*.whl | cut -d' ' -f1)" = "$(sha256sum dist/*.whl | cut -d' ' -f1)"
+
+      - name: It installs, with its dependencies from PyPI, and reports its version
+        run: |
+          uv venv "$RUNNER_TEMP/clean" --python 3.12
+          uv pip install --python "$RUNNER_TEMP/clean/bin/python" served/*.whl
+          cd "$RUNNER_TEMP"
+          clean/bin/python -I -c "import agentpay_guard as g, sys; sys.exit(g.__version__ != '$VERSION')"
+
+  pypi:
+    name: Publish to PyPI (needs approval)
+    needs: [build, testpypi-install]
+    runs-on: ubuntu-latest
+    environment:
+      name: release
+      url: https://pypi.org/project/${{ needs.build.outputs.dist_name }}/${{ needs.build.outputs.version }}/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@release/v1

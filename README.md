@@ -177,7 +177,7 @@ result = guard.pay(
 print(result.status, result.reason_codes)  # paid | pending | declined | expired | blocked
 ```
 
-`pay` takes the Payer by your own ref (`payer_ref`, ADR-0042), checks the Intent when you give an `instruction`, asks for a Decision, waits for an approval on a step_up, and creates the Payment only for an allow or an approved step_up. Retrying a purchase with the same `idempotency_key` never pays twice. Use a `decide`-only key, ideally bound to one Agent (`create-key --agent`): the SDK refuses a wider one and has no call that resolves consent. `verify_webhook(raw_body, signature_header, secret)` checks a Tenant webhook. See `sdk/python/README.md` and its Claude Agent SDK and OpenAI Agents examples. The wheel builds with `cd sdk/python && uv build`; it is not published to PyPI.
+`pay` takes the Payer by your own ref (`payer_ref`, ADR-0042), checks the Intent when you give an `instruction`, asks for a Decision, waits for an approval on a step_up, and creates the Payment only for an allow or an approved step_up. Retrying a purchase with the same `idempotency_key` never pays twice. Use a `decide`-only key, ideally bound to one Agent (`create-key --agent`): the SDK refuses a wider one and has no call that resolves consent. `verify_webhook(raw_body, signature_header, secret)` checks a Tenant webhook. See `sdk/python/README.md` and its Claude Agent SDK and OpenAI Agents examples. The wheel builds with `cd sdk/python && uv build`. It publishes to PyPI from the Release tag `sdk-py-v<version>`, after a TestPyPI rehearsal and the maintainer's approval (ADR-0048, `docs/releasing.md`); until the first release, install it from the folder.
 
 ## TypeScript SDK
 
