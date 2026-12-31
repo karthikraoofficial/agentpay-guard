@@ -56,4 +56,4 @@ and a timestamp more than `tolerance` (300) seconds old are all refused.
 
 ## Build
 
-`uv build` here makes the wheel. It is not published to PyPI without the maintainer's say-so.
+`uv build` here makes the wheel. A Release tag, `sdk-py-v<version>`, publishes it to PyPI after the maintainer approves; see `docs/releasing.md` in the repository. Changes are listed in `CHANGELOG.md`.

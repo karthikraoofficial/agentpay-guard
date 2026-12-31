@@ -28,6 +28,10 @@ _Avoid_: Role, permission
 What an Agent's MCP host talks to so the Agent can ask for a Decision through tools instead of HTTP: a process the host launches (`agentpay-guard-mcp`, its own package, over stdio), or the API's own `/mcp` endpoint (**remote MCP**, over streamable HTTP). It calls the API with a key that holds exactly the decide scope, and refuses any other: stdio at startup, `/mcp` on every request. No tool can resolve a Consent request or change a Mandate.
 _Avoid_: MCP adapter, MCP plugin, connector
 
+**Release tag**:
+A git tag that publishes one package at one version, such as `sdk-py-v0.1.0` for the Python SDK. Pushing it starts the release workflow. The workflow refuses a tag whose version isn't the one built, or that a registry already has, rehearses on TestPyPI, and uploads to the real registry only after the maintainer approves (ADR-0048). It is separate from the repo's own `v1.x` release tags, and from a policy pack's release.
+_Avoid_: Version tag, publish tag
+
 **Disabled agent**:
 An Agent its Tenant has switched off. Its requests are blocked under every Mandate until it is re-enabled.
 _Avoid_: Revoked agent, suspended agent

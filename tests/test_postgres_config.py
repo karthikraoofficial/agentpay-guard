@@ -5,7 +5,7 @@ from pathlib import Path
 import yaml
 
 COMPOSE = Path("infra/docker-compose.yml")
-CI = Path(".github/workflows/ci.yml")
+WORKFLOWS = [Path(".github/workflows/ci.yml"), Path(".github/workflows/release.yml")]
 
 
 def compose_postgres() -> dict[str, object]:
@@ -14,11 +14,11 @@ def compose_postgres() -> dict[str, object]:
     return service
 
 
-def test_ci_tests_on_the_postgres_compose_runs() -> None:
-    ci = yaml.safe_load(CI.read_text(encoding="utf-8"))
+def test_ci_and_the_release_workflow_test_on_the_postgres_compose_runs() -> None:
     images = [
         job["services"]["postgres"]["image"]
-        for job in ci["jobs"].values()
+        for workflow in WORKFLOWS
+        for job in yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"].values()
         if "postgres" in job.get("services", {})
     ]
 

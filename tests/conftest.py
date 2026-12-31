@@ -51,3 +51,11 @@ def migrated_database_url() -> Iterator[str]:
     config.attributes["database_url"] = url
     command.upgrade(config, "head")
     yield url
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--sdk-from-wheel",
+        action="store_true",
+        help="tests/sdk run against an installed agentpay-guard-sdk wheel, not sdk/python (#413)",
+    )

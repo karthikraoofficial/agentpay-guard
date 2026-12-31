@@ -1,15 +1,39 @@
 [project]
 name = "agentpay-guard-sdk"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Python SDK for AgentPay Guard: ask before an Agent pays, and pay only what is allowed."
 readme = "README.md"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Karthik Rao" }]
 requires-python = ">=3.12"
 dependencies = ["httpx>=0.28"]
+keywords = ["agentpay-guard", "ai-agents", "agentic-payments", "payments", "mandates", "upi"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Office/Business :: Financial",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://github.com/karthikraoofficial/agentpay-guard"
+Source = "https://github.com/karthikraoofficial/agentpay-guard/tree/main/sdk/python"
+Issues = "https://github.com/karthikraoofficial/agentpay-guard/issues"
+Changelog = "https://github.com/karthikraoofficial/agentpay-guard/blob/main/sdk/python/CHANGELOG.md"
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "agentpay_guard/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["agentpay_guard"]
+
+[tool.hatch.build.targets.sdist]
+include = ["agentpay_guard", "examples", "README.md", "CHANGELOG.md", "LICENSE"]
