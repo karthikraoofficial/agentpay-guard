@@ -118,6 +118,15 @@ Locally: run the API with mock settle (`AGENTPAY_MOCK_SETTLE_AFTER_SECONDS`), pl
 journeys, the worker, and the Demo runner (`uv run python -m demo_runner`, port 8100) with the Demo
 Tenant's keys, then `npm run dev` and open http://localhost:3000/demo.
 
+## The Console (`/console`)
+
+Where a company signs up for a sandbox, signs in by emailed link, and wires its Agent in (#389). It is a Client Component over the Console API (`src/lib/console-api.ts`): `/v1/console/signup`, `/sign-in` and `/session`, then keys, Agents, the webhook endpoint, live terms and the checklist.
+
+- **Sign-in.** The emailed link opens `/console/verify#token=...`. The page trades the token for a session, then replaces the address with `/console`, so the token isn't kept in history.
+- **Nothing is stored in the browser.** The session token and every key or signing secret the API shows once are held in the page's memory only. Leaving or reloading the page signs you out, and a key not copied is gone. Each write sends one Idempotency-Key per action, so a double click does it once.
+- **Snippets.** The remote MCP command, the `uvx` stdio config, `pip install` with `guard.pay`, `npm install` with `guard.pay`, and webhook verification come from one file, `src/data/console-snippets.json`, filled in with the Tenant's API URL, latest decide key, Payer ref and signing secret. `tests/test_web_console_snippets.py` checks that file against the Python SDK's signatures and the MCP server's settings.
+- The API's CORS allows the web origin (`AGENTPAY_WEB_ORIGIN`) on `/v1/console/...`, and `NEXT_PUBLIC_API_URL` names the API.
+
 ## The Ops console (`/ops`)
 
 A read-only eval scorecard. It shows the Decision case count, false-allows, false-blocks,
