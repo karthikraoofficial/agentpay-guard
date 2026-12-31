@@ -12,8 +12,7 @@ from typing import Any
 
 import agentpay_guard
 import pytest
-
-from core.settings import McpSettings
+from guard_mcp.settings import McpSettings
 
 SNIPPETS = Path(__file__).resolve().parents[1] / "web/src/data/console-snippets.json"
 VALUES = {
