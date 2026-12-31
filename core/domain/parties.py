@@ -91,9 +91,16 @@ def new_id(prefix: str) -> str:
     return f"{prefix}_{secrets.token_urlsafe(16)}"
 
 
+LIVE_KEY_PREFIX = "apg_live_"
+
+
 def new_api_key(*, live: bool) -> str:
     """A Tenant API key. Shown once at creation; only its hash is stored."""
-    return f"apg_{'live' if live else 'test'}_{secrets.token_urlsafe(32)}"
+    return f"{LIVE_KEY_PREFIX if live else 'apg_test_'}{secrets.token_urlsafe(32)}"
+
+
+def is_live_key(key: str) -> bool:
+    return key.startswith(LIVE_KEY_PREFIX)
 
 
 def hash_api_key(key: str) -> str:

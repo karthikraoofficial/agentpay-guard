@@ -46,8 +46,12 @@ _Avoid_: Authorisation, consent, policy
 A person who signs in to the Console for one Tenant, as an owner or a member, with an emailed one-time link and no password (ADR-0043). One email is one user. A signed-in person holds a Console session, which is never an API key.
 
 **Sandbox Tenant**:
-A Tenant made by self-serve signup rather than by an operator (ADR-0045). It holds test keys only, comes seeded with a Payer (`sandbox-payer`), an Agent, a Mandate template and a Mandate, and pays on the mock rail only. After 30 days without a Decision it is disabled: its keys are revoked and nothing is deleted.
+A Tenant made by self-serve signup rather than by an operator (ADR-0045). It starts with test keys only (its owner can mint live keys after accepting the Live terms, which reach no rail), comes seeded with a Payer (`sandbox-payer`), an Agent, a Mandate template and a Mandate, and pays on the mock rail only. After 30 days without a Decision it is disabled: its keys are revoked and nothing is deleted.
 _Avoid_: trial account, demo tenant (the Demo Tenant is the hosted demo's own)
+
+**Live terms**:
+The versioned terms an owner accepts in the Console before minting a live key: they restate that the Tenant attests Payer consent and bears the loss of a false attestation (ADR-0005). A released version's text never changes; new terms are a new version. The acceptance records the version, the text's hash, who and when (#388, ADR-0046).
+_Avoid_: EULA, contract, agreement
 
 **Integration checklist**:
 How far a Tenant has wired AgentPay Guard in, shown in the Console: its first Decision, its first Payment, its webhook endpoint, and the first Tenant webhook event that endpoint took with a 2xx (delivered after it was registered, not given up on). Each step is the time of the earliest record that shows it, read from the records themselves, never a counter (#387).

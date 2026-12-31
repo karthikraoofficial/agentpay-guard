@@ -31,12 +31,19 @@ from api.routes.mandate_templates import TemplateCreate, TemplateOut, TemplatePa
 from api.routes.parties import AgentCreate, AgentOut
 from api.routes.webhook_endpoint import EndpointBody, EndpointOut, PingOut
 from core.domain.console import ConsoleSessionGrant
+from core.domain.live_terms import (
+    LIVE_TERMS,
+    LIVE_TERMS_VERSION,
+    LiveTermsAcceptance,
+    terms_hash,
+)
 from core.domain.parties import (
     AgentId,
     ApiKeyDetails,
     ApiKeyScope,
     api_key_prefix,
     hash_api_key,
+    is_live_key,
     new_api_key,
 )
 from core.ports import IdempotencyKey
@@ -57,7 +64,9 @@ ConsoleUser = Annotated[ConsoleSessionGrant, Depends(console_user)]
 
 def console_owner(session: ConsoleUser) -> ConsoleSessionGrant:
     if session.role != "owner":
-        raise ApiError(403, "CONSOLE_OWNER_ONLY", "Only an owner can mint or revoke API keys.")
+        raise ApiError(
+            403, "CONSOLE_OWNER_ONLY", "Only an owner can mint or revoke keys or accept terms."
+        )
     return session
 
 
@@ -84,6 +93,8 @@ class KeyCreate(BaseModel):
     scopes: Annotated[list[ApiKeyScope], Field(min_length=1)]
     # Bind the key to one of the Tenant's Agents (ADR-0011): its requests are that Agent's.
     agent_id: AgentId | None = None
+    # An `apg_live_` key, once an owner has accepted the live terms (#388, ADR-0046).
+    live: bool = False
 
 
 class KeyMade(BaseModel):
@@ -92,6 +103,7 @@ class KeyMade(BaseModel):
     key_prefix: str
     scopes: list[ApiKeyScope]
     agent_id: AgentId | None
+    live: bool
     created_at: AwareDatetime
 
 
@@ -99,6 +111,7 @@ class KeyOut(BaseModel):
     key_prefix: str
     scopes: list[ApiKeyScope]
     agent_id: AgentId | None
+    live: bool
     created_at: AwareDatetime
     revoked_at: AwareDatetime | None
 
@@ -112,6 +125,7 @@ def _key_out(details: ApiKeyDetails) -> KeyOut:
         key_prefix=details.key_prefix,
         scopes=sorted(details.scopes),
         agent_id=details.agent_id,
+        live=is_live_key(details.key_prefix),
         created_at=details.created_at,
         revoked_at=details.revoked_at,
     )
@@ -136,12 +150,19 @@ def mint_key(
     clock: ClockDep,
     key: ConsoleIdemKey,
 ) -> Response:
-    """Mint a test key (`apg_test_`) with these scopes. Live keys come with the liability
-    terms (#388)."""
+    """Mint a key with these scopes: a test key (`apg_test_`), or a live one (`apg_live_`)
+    once an owner has accepted the current live terms. A live key decides but reaches no
+    rail until one is connected for the Tenant (#388, ADR-0046)."""
     scopes = frozenset(body.scopes)
+    if body.live and store.live_terms_acceptance(session.tenant_id, LIVE_TERMS_VERSION) is None:
+        raise ApiError(
+            403,
+            "LIVE_TERMS_NOT_ACCEPTED",
+            f"An owner must accept version {LIVE_TERMS_VERSION} of the live terms first.",
+        )
 
     def write(now: datetime) -> tuple[int, KeyMade]:
-        made = new_api_key(live=False)
+        made = new_api_key(live=body.live)
         prefix = api_key_prefix(made)
         if not store.add_api_key(
             session.tenant_id, prefix, hash_api_key(made), scopes, now, body.agent_id
@@ -152,6 +173,7 @@ def mint_key(
             key_prefix=prefix,
             scopes=sorted(scopes),
             agent_id=body.agent_id,
+            live=body.live,
             created_at=now,
         )
 
@@ -177,6 +199,82 @@ def revoke_key(
 
     with store.transaction(session.tenant_id) as tx:
         return run_idempotent(tx, key, request_hash(request, None), clock, write)
+
+
+# --- The live terms --------------------------------------------------------------------
+
+
+class TermsAccept(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: str
+
+
+class TermsAccepted(BaseModel):
+    version: str
+    terms_hash: str
+    email: str
+    accepted_at: AwareDatetime
+
+
+class LiveTerms(BaseModel):
+    version: str
+    text: str
+    terms_hash: str
+    accepted: TermsAccepted | None
+
+
+def _accepted(acceptance: LiveTermsAcceptance) -> TermsAccepted:
+    return TermsAccepted.model_validate(
+        acceptance.model_dump(include=set(TermsAccepted.model_fields))
+    )
+
+
+@router.get("/live-terms", response_model=LiveTerms)
+def read_live_terms(session: ConsoleUser, store: StoreDep) -> LiveTerms:
+    """The current live terms, and who in the Tenant accepted them and when, if anyone has."""
+    acceptance = store.live_terms_acceptance(session.tenant_id, LIVE_TERMS_VERSION)
+    return LiveTerms(
+        version=LIVE_TERMS_VERSION,
+        text=LIVE_TERMS[LIVE_TERMS_VERSION],
+        terms_hash=terms_hash(LIVE_TERMS_VERSION),
+        accepted=None if acceptance is None else _accepted(acceptance),
+    )
+
+
+@router.post("/live-terms/accept", response_model=TermsAccepted)
+def accept_live_terms(
+    request: Request,
+    body: TermsAccept,
+    session: ConsoleOwner,
+    store: StoreDep,
+    clock: ClockDep,
+    key: ConsoleIdemKey,
+) -> Response:
+    """Accept the current live terms for the Tenant, as its owner. Name the version read,
+    so terms that changed since are never accepted unseen. The first acceptance stands."""
+    if body.version != LIVE_TERMS_VERSION:
+        raise ApiError(
+            409,
+            "LIVE_TERMS_OUTDATED",
+            f"The current live terms are version {LIVE_TERMS_VERSION}; read them again.",
+        )
+
+    def write(now: datetime) -> tuple[int, TermsAccepted]:
+        stood = store.accept_live_terms(
+            LiveTermsAcceptance(
+                tenant_id=session.tenant_id,
+                version=LIVE_TERMS_VERSION,
+                terms_hash=terms_hash(LIVE_TERMS_VERSION),
+                user_id=session.user_id,
+                email=session.email,
+                accepted_at=now,
+            )
+        )
+        return 200, _accepted(stood)
+
+    with store.transaction(session.tenant_id) as tx:
+        return run_idempotent(tx, key, request_hash(request, body), clock, write)
 
 
 # --- Agents ----------------------------------------------------------------------------
