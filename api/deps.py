@@ -20,6 +20,7 @@ from core.ports import (
     ModelCallCounter,
     ModelGateway,
     PaymentRail,
+    SandboxDirectory,
     SecretBox,
     Telemetry,
     TenantDirectory,
@@ -32,7 +33,15 @@ from core.rail_breaker import RailBreaker
 from core.settings import Settings
 
 
-class Store(UnitOfWork, TenantDirectory, ConsoleDirectory, EventBus, ModelCallCounter, Protocol):
+class Store(
+    UnitOfWork,
+    TenantDirectory,
+    ConsoleDirectory,
+    SandboxDirectory,
+    EventBus,
+    ModelCallCounter,
+    Protocol,
+):
     """What the API needs from storage: tenant-scoped transactions, key lookup, the
     outbox the relay reads, and the Model spend cap's counts."""
 

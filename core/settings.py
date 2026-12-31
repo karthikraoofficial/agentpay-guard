@@ -137,6 +137,10 @@ class Settings(BaseSettings):
     # How long a Console session lasts after sign-in (#384). The emailed link itself always
     # lasts 15 minutes.
     console_session_hours: int = Field(default=12, ge=1, le=168)
+    # Self-serve signup (#386, ADR-0045): sandbox Tenants per address per hour (per API
+    # process), and in all per day (counted in the store). 0 a day closes signup.
+    signups_per_address_per_hour: int = Field(default=5, ge=1, le=1000)
+    signups_per_day: int = Field(default=100, ge=0, le=100_000)
     # Email, for the Console's sign-in links (#383). Without a mail server every send is
     # refused, and the app still starts. A server needs a From address.
     smtp_host: str | None = None

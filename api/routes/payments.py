@@ -43,6 +43,7 @@ from api.deps import (
 from api.errors import ApiError
 from api.idempotency import REPLAYED, request_hash, run_idempotent
 from api.payability import demo_tenant, payable_until
+from api.sandbox import reachable_rails
 from core.charges import apply_charge, record_payment
 from core.demo_controls import control_for
 from core.domain.decisions import DecisionId, PackRef, decision_time
@@ -160,6 +161,7 @@ def create_payment(
 ) -> Response:
     fingerprint = request_hash(request, body)
     made: list[tuple[Payment, RailToken]] = []
+    rails = reachable_rails(store, tenant, settings)  # a sandbox's: the mock rail only
 
     def write(read_at: datetime) -> tuple[int, PaymentOut]:
         now = decision_time(read_at)
@@ -187,7 +189,7 @@ def create_payment(
             mandate_status=mandate.status(now),
             agent_disabled=agent is None or agent.status == "disabled",
             rail_token=mandate.rail_token,
-            rails=settings.reachable_rails,
+            rails=rails,
             now=now,
         )
         if refusal is not None:
