@@ -83,3 +83,25 @@ def new_session_token() -> str:
 
 def hash_console_token(token: str) -> str:
     return "sha256:" + hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+class IntegrationProgress(_Frozen):
+    """How far a Tenant has wired AgentPay Guard in, for the Console's checklist (#387).
+    Each step is the time of the earliest record that shows it, read from the records the
+    Tenant already has, so there is no counter to drift: None until it has happened."""
+
+    first_decision_at: AwareDatetime | None = None
+    first_payment_at: AwareDatetime | None = None
+    webhook_endpoint_registered_at: AwareDatetime | None = None
+    # The first Tenant webhook event the endpoint took with a 2xx: delivered after the
+    # endpoint was registered, and not given up on.
+    first_webhook_delivered_at: AwareDatetime | None = None
+
+    @property
+    def done(self) -> bool:
+        return None not in (
+            self.first_decision_at,
+            self.first_payment_at,
+            self.webhook_endpoint_registered_at,
+            self.first_webhook_delivered_at,
+        )

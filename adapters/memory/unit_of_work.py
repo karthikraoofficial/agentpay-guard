@@ -19,6 +19,7 @@ from core.domain.console import (
     ConsoleSession,
     ConsoleSessionGrant,
     ConsoleUser,
+    IntegrationProgress,
     SignInLink,
 )
 from core.domain.decisions import AuditRecordId, Decision, DecisionId
@@ -44,7 +45,7 @@ from core.domain.rails import RailName
 from core.domain.refunds import Refund, RefundId
 from core.domain.sandbox import SandboxSeed, TenantProfile
 from core.domain.voids import Void
-from core.domain.webhooks import WebhookEndpoint
+from core.domain.webhooks import TENANT_EVENT_TYPES, WebhookEndpoint
 from core.ports import (
     ConsentBacklog,
     DecisionHistory,
@@ -88,6 +89,8 @@ class _TenantData:
     demo_controls: list[DemoControl] = field(default_factory=list)
     decision_windows: dict[int, int] = field(default_factory=dict)
     templates: dict[MandateTemplateId, MandateTemplate] = field(default_factory=dict)
+    # event_id -> when the relay delivered it (never set for one it gave up on)
+    delivered: dict[str, datetime] = field(default_factory=dict)
 
     def copy(self) -> "_TenantData":
         return _TenantData(
@@ -113,6 +116,7 @@ class _TenantData:
             list(self.demo_controls),
             dict(self.decision_windows),
             dict(self.templates),
+            dict(self.delivered),
         )
 
 
@@ -165,6 +169,26 @@ class InMemoryTransaction:
 
     def find_agent_by_external_ref(self, external_ref: str) -> Agent | None:
         return next((a for a in self._data.agents.values() if a.external_ref == external_ref), None)
+
+    def list_agents(self) -> list[Agent]:
+        return sorted(self._data.agents.values(), key=lambda a: (a.created_at, a.agent_id))
+
+    def integration_progress(self) -> IntegrationProgress:
+        data = self._data
+        endpoint = data.webhook
+        delivered = [
+            at
+            for event_id, at in data.delivered.items()
+            if endpoint is not None
+            and at >= endpoint.created_at
+            and data.outbox[event_id][0].event_type in TENANT_EVENT_TYPES
+        ]
+        return IntegrationProgress(
+            first_decision_at=min((d.decided_at for d in data.decisions.values()), default=None),
+            first_payment_at=min((p.created_at for p in data.payments.values()), default=None),
+            webhook_endpoint_registered_at=endpoint.created_at if endpoint else None,
+            first_webhook_delivered_at=min(delivered, default=None),
+        )
 
     def set_agent_status(self, agent_id: AgentId, status: AgentStatus) -> Agent | None:
         agent = self._data.agents.get(agent_id)
@@ -649,6 +673,10 @@ class InMemoryUnitOfWork:
             return None
         return details
 
+    def list_api_keys(self, tenant_id: TenantId) -> list[ApiKeyDetails]:
+        mine = [d for d in self._key_details.values() if d.tenant_id == tenant_id]
+        return sorted(mine, key=lambda d: (d.created_at, d.key_prefix))
+
     def revoke_api_key(
         self, tenant_id: TenantId, key_prefix: str, at: datetime
     ) -> ApiKeyDetails | Literal["not_found", "ambiguous"]:
@@ -922,7 +950,7 @@ class InMemoryUnitOfWork:
         return sorted(waiting, key=lambda e: (e.occurred_at, e.event_id))[:limit]
 
     def mark_delivered(self, tenant_id: TenantId, event_id: str, at: datetime) -> None:
-        self._outboxed(tenant_id, event_id, done=True)
+        self._outboxed(tenant_id, event_id, done=True, delivered_at=at)
 
     def retry_later(self, tenant_id: TenantId, event_id: str, at: datetime) -> None:
         self._outboxed(tenant_id, event_id, done=False, due=at, failed=True)
@@ -938,6 +966,7 @@ class InMemoryUnitOfWork:
         done: bool,
         due: datetime | None = None,
         failed: bool = False,
+        delivered_at: datetime | None = None,
     ) -> None:
         with self._commit:
             data = self._tenants.get(tenant_id)
@@ -947,6 +976,8 @@ class InMemoryUnitOfWork:
             if failed:
                 event = event.model_copy(update={"attempts": event.attempts + 1})
             data.outbox[event_id] = (event, done, due)
+            if delivered_at is not None:
+                data.delivered[event_id] = delivered_at
 
 
 # mypy checks the fake matches the ports

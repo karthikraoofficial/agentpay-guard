@@ -49,6 +49,10 @@ A person who signs in to the Console for one Tenant, as an owner or a member, wi
 A Tenant made by self-serve signup rather than by an operator (ADR-0045). It holds test keys only, comes seeded with a Payer (`sandbox-payer`), an Agent, a Mandate template and a Mandate, and pays on the mock rail only. After 30 days without a Decision it is disabled: its keys are revoked and nothing is deleted.
 _Avoid_: trial account, demo tenant (the Demo Tenant is the hosted demo's own)
 
+**Integration checklist**:
+How far a Tenant has wired AgentPay Guard in, shown in the Console: its first Decision, its first Payment, its webhook endpoint, and the first Tenant webhook event that endpoint took with a 2xx (delivered after it was registered, not given up on). Each step is the time of the earliest record that shows it, read from the records themselves, never a counter (#387).
+_Avoid_: onboarding progress, setup score
+
 **Mandate template**:
 A Tenant's named caps, MCC list, validity length and allowed Agents, from which it grants Mandates without repeating the terms. Never edited; new terms are a new template. A Mandate made from one is complete and immutable like any other, and records its `template_id`. Consent evidence is never part of a template: the Tenant attests it for each Payer (ADR-0005).
 

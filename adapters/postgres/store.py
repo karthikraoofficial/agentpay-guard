@@ -69,6 +69,7 @@ from core.domain.console import (
     ConsoleSession,
     ConsoleSessionGrant,
     ConsoleUser,
+    IntegrationProgress,
     SignInLink,
 )
 from core.domain.decisions import AuditRecordId, Decision, DecisionId, PackRef
@@ -101,7 +102,7 @@ from core.domain.rails import RailName, RailToken
 from core.domain.refunds import Refund, RefundId
 from core.domain.sandbox import SandboxSeed, TenantProfile
 from core.domain.voids import Void
-from core.domain.webhooks import WebhookEndpoint
+from core.domain.webhooks import TENANT_EVENT_TYPES, WebhookEndpoint
 from core.ports import (
     ConsentBacklog,
     DecisionHistory,
@@ -151,6 +152,45 @@ class PostgresTransaction:
             )
         ).one_or_none()
         return None if row is None else Agent.model_validate(row._asdict())
+
+    def list_agents(self) -> list[Agent]:
+        rows = self._conn.execute(
+            select(agents)
+            .where(agents.c.tenant_id == self._tenant_id)
+            .order_by(agents.c.created_at, agents.c.agent_id)
+        ).all()
+        return [Agent.model_validate(r._asdict()) for r in rows]
+
+    def integration_progress(self) -> IntegrationProgress:
+        tenant = self._tenant_id
+        endpoint = webhook_endpoints.c
+        o = outbox_events.c
+        registered = (
+            select(endpoint.created_at).where(endpoint.tenant_id == tenant).scalar_subquery()
+        )
+        row = self._conn.execute(
+            select(
+                select(func.min(decisions.c.decided_at))
+                .where(decisions.c.tenant_id == tenant)
+                .scalar_subquery()
+                .label("first_decision_at"),
+                select(func.min(payments.c.created_at))
+                .where(payments.c.tenant_id == tenant)
+                .scalar_subquery()
+                .label("first_payment_at"),
+                registered.label("webhook_endpoint_registered_at"),
+                select(func.min(o.delivered_at))
+                .where(
+                    o.tenant_id == tenant,
+                    o.event_type.in_(sorted(TENANT_EVENT_TYPES)),
+                    o.gave_up.is_(False),
+                    o.delivered_at >= registered,
+                )
+                .scalar_subquery()
+                .label("first_webhook_delivered_at"),
+            )
+        ).one()
+        return IntegrationProgress.model_validate(row._asdict())
 
     def add_agent(self, agent: Agent) -> None:
         self._own(agent.tenant_id)
@@ -1156,6 +1196,15 @@ class PostgresStore:
         with self._read() as conn:
             row = conn.execute(query).one_or_none()
         return None if row is None else _key_details(row)
+
+    def list_api_keys(self, tenant_id: TenantId) -> list[ApiKeyDetails]:
+        query = (
+            select(*_KEY_COLUMNS)
+            .where(api_keys.c.tenant_id == tenant_id)
+            .order_by(api_keys.c.created_at, api_keys.c.key_prefix)
+        )
+        with self._read() as conn:
+            return [_key_details(row) for row in conn.execute(query)]
 
     def revoke_api_key(
         self, tenant_id: TenantId, key_prefix: str, at: datetime
