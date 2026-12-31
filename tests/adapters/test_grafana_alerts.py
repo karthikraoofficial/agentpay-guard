@@ -64,6 +64,7 @@ def test_each_runbook_symptom_has_an_alert(rules: list[AlertRule]) -> None:
         "docs/runbooks/rail-outage.md",
         "docs/runbooks/model-outage.md",
         "docs/runbooks/stuck-consent-workflows.md",
+        "docs/runbooks/email-outage.md",
     } <= runbooks
 
 

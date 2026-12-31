@@ -6,6 +6,7 @@ What to do when something AgentPay Guard depends on fails. Each runbook has the 
 - [A model outage](model-outage.md): the Claude API is down, slow, erroring, or the Model spend cap is reached.
 - [Stuck consent workflows](stuck-consent-workflows.md): Payers aren't notified, or Consent requests don't expire on time.
 - [Slow decisions](slow-decisions.md): `POST /v1/decisions` is slower than its 150 ms p95 budget.
+- [An email outage](email-outage.md): Console sign-in links aren't sent, so nobody can sign up or sign in to the Console.
 
 ## Alerts
 

@@ -2,6 +2,7 @@
 is single use and short lived, a new link replaces the old, and a session is a separate
 credential from an API key."""
 
+import logging
 import re
 import sys
 import uuid
@@ -11,6 +12,7 @@ import pytest
 
 from api.admin import create_console_user
 from core.domain.parties import TenantId
+from core.ops_metrics import EMAIL_SENDS
 from tests.api.conftest import Api
 from tests.api.test_tenants_payers_agents import assert_problem
 from tests.conftest import make_settings
@@ -242,3 +244,34 @@ def test_console_routes_allow_the_web_origin_only(api: Api) -> None:
     assert allowed.headers["access-control-allow-origin"] == "http://localhost:3000"
     assert "console-session" in allowed.headers["access-control-allow-headers"].lower()
     assert "access-control-allow-origin" not in other.headers
+
+
+def test_a_sign_in_email_that_is_sent_is_counted(api: Api) -> None:
+    tenant_with_user(api)
+
+    sign_in(api)
+
+    sent = api.telemetry.recorded(EMAIL_SENDS, purpose="console_sign_in", outcome="sent")
+    assert [m.value for m in sent] == [1]
+
+
+@pytest.mark.parametrize("path", ["/v1/console/sign-in", "/v1/console/signup"])
+def test_a_failed_email_is_logged_and_counted_with_no_address_or_link(
+    api: Api, path: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The caller's answer can't change (it would tell a known email from an unknown one),
+    so the operator is the one told (#410)."""
+    tenant_with_user(api)
+    api.email.fail = True
+
+    with caplog.at_level(logging.WARNING, logger="api.routes.console"):
+        body = {"email": EMAIL} | ({"company": "Acme"} if path.endswith("signup") else {})
+        answer = api.client.post(path, json=body)
+
+    assert answer.status_code == 202
+    failed = api.telemetry.recorded(EMAIL_SENDS, purpose="console_sign_in", outcome="failed")
+    assert [m.value for m in failed] == [1]
+    assert api.telemetry.recorded(EMAIL_SENDS, outcome="sent") == []
+    [record] = [r for r in caplog.records if r.name == "api.routes.console"]
+    assert "InMemoryEmailSender was told to fail" in record.getMessage()
+    assert EMAIL not in record.getMessage() and "token" not in record.getMessage()

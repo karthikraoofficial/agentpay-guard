@@ -7,6 +7,7 @@ account. POST /session trades a link for a session token, sent afterwards as the
 a sign-in step, naturally safe to repeat, and a link works only once anyway.
 """
 
+import logging
 from datetime import timedelta
 from typing import Annotated
 
@@ -14,7 +15,15 @@ from fastapi import APIRouter, BackgroundTasks, Header, Request
 from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints
 
 from api.admin import AGENT_SCOPES, TENANT_SCOPES, create_key
-from api.deps import ClockDep, ConsoleSessionDep, EmailSenderDep, SettingsDep, Store, StoreDep
+from api.deps import (
+    ClockDep,
+    ConsoleSessionDep,
+    EmailSenderDep,
+    SettingsDep,
+    Store,
+    StoreDep,
+    TelemetryDep,
+)
 from api.errors import ApiError
 from api.rate_window import RateWindow
 from core.domain.console import (
@@ -29,11 +38,15 @@ from core.domain.console import (
 )
 from core.domain.parties import AgentId, TenantId
 from core.domain.sandbox import SANDBOX_AGENT_REF, SANDBOX_PAYER_REF, sandbox_seed
-from core.ports import Clock, EmailMessage, EmailNotSent, EmailSender
+from core.ops_metrics import EMAIL_SENDS
+from core.ports import Clock, EmailMessage, EmailNotSent, EmailSender, Telemetry
 from core.settings import Settings
 
 router = APIRouter(prefix="/v1/console", tags=["console"])
 
+log = logging.getLogger(__name__)
+
+SIGN_IN_PURPOSE = "console_sign_in"  # the purpose of every email the API sends, so far
 SIGN_INS_PER_EMAIL = 5
 SIGN_INS_PER_ADDRESS = 20
 SIGNUP_DAY = timedelta(days=1)
@@ -112,7 +125,9 @@ def _invalid_link() -> ApiError:
     return ApiError(401, "CONSOLE_LINK_INVALID", "This sign-in link is no longer valid.")
 
 
-def _send_link(sender: EmailSender, settings: Settings, email: str, token: str) -> None:
+def _send_link(
+    sender: EmailSender, telemetry: Telemetry, settings: Settings, email: str, token: str
+) -> None:
     link = f"{settings.web_origin}/console/verify#token={token}"
     body = (
         "Use this link to sign in to the AgentPay Guard Console:\n\n"
@@ -121,8 +136,13 @@ def _send_link(sender: EmailSender, settings: Settings, email: str, token: str) 
     )
     try:
         sender.send(EmailMessage(to=email, subject="Your AgentPay Guard sign-in link", body=body))
-    except EmailNotSent:
-        pass  # the answer to the caller is the same either way
+    except EmailNotSent as exc:
+        # The caller's answer is the same either way, so the operator is the one told (#410):
+        # the adapter's reason only, never the address or the link.
+        log.warning("Console sign-in email not sent: %s", exc)
+        telemetry.count(EMAIL_SENDS, {"purpose": SIGN_IN_PURPOSE, "outcome": "failed"})
+    else:
+        telemetry.count(EMAIL_SENDS, {"purpose": SIGN_IN_PURPOSE, "outcome": "sent"})
 
 
 @router.post("/sign-in", status_code=202, response_model=SignInAccepted)
@@ -133,6 +153,7 @@ def sign_in(
     store: StoreDep,
     clock: ClockDep,
     sender: EmailSenderDep,
+    telemetry: TelemetryDep,
     settings: SettingsDep,
 ) -> SignInAccepted:
     now = clock.now()
@@ -159,7 +180,7 @@ def sign_in(
             )
         )
         # After the response, so the time taken doesn't tell a known email from an unknown one.
-        background.add_task(_send_link, sender, settings, user.email, token)
+        background.add_task(_send_link, sender, telemetry, settings, user.email, token)
     return SignInAccepted()
 
 
@@ -218,6 +239,7 @@ def signup(
     store: StoreDep,
     clock: ClockDep,
     sender: EmailSenderDep,
+    telemetry: TelemetryDep,
     settings: SettingsDep,
 ) -> SignupAccepted:
     """Make a sandbox Tenant for a new email, or send a sign-in link to one that has one
@@ -257,7 +279,7 @@ def signup(
                 expires_at=now + LINK_TTL,
             )
         )
-        background.add_task(_send_link, sender, settings, user.email, token)
+        background.add_task(_send_link, sender, telemetry, settings, user.email, token)
     return SignupAccepted()
 
 

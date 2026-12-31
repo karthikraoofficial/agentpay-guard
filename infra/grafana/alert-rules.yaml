@@ -117,3 +117,13 @@ rules:
     for: 15m
     no_data: OK
     threshold: POST /v1/decisions p95 above its 150 ms budget for 15 minutes
+
+  # docs/runbooks/email-outage.md
+  - uid: agentpay-email-sign-in-failed
+    title: "Email: sign-in links not sent"
+    runbook: docs/runbooks/email-outage.md
+    expr: sum(increase(agentpay_email_sends_total{outcome="failed"}[15m]))
+    above: 0
+    for: 0s
+    no_data: OK
+    threshold: a Console sign-in or signup email failed to send in the last 15 minutes

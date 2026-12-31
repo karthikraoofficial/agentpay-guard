@@ -31,6 +31,9 @@ MODEL_CALLS = "agentpay.model.calls"  # counter: by purpose and outcome (counted
 OUTBOX_UNDELIVERED = "agentpay.outbox.undelivered"  # gauge: workflow events, by age
 CONSENT_EXPIRED_UNRESOLVED = "agentpay.consent.expired_unresolved"  # gauge
 
+# Email outage (docs/runbooks/email-outage.md)
+EMAIL_SENDS = "agentpay.email.sends"  # counter: by purpose and outcome (sent or failed)
+
 # Decisions
 DECISION_DURATION = "agentpay.decision.duration"  # histogram, milliseconds, by outcome
 
