@@ -2,11 +2,18 @@ version = 1
 revision = 3
 requires-python = "==3.12.*"
 
+[manifest]
+members = [
+    "agentpay-guard",
+    "agentpay-guard-mcp",
+]
+
 [[package]]
 name = "agentpay-guard"
 version = "1.2.0"
 source = { editable = "." }
 dependencies = [
+    { name = "agentpay-guard-mcp" },
     { name = "alembic" },
     { name = "anthropic" },
     { name = "cryptography" },
@@ -35,6 +42,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "agentpay-guard-mcp", editable = "packages/agentpay-guard-mcp" },
     { name = "alembic", specifier = ">=1.14" },
     { name = "anthropic", specifier = ">=1.0" },
     { name = "cryptography", specifier = ">=43" },
@@ -59,6 +67,23 @@ dev = [
     { name = "pytest", specifier = ">=8.3" },
     { name = "ruff", specifier = ">=0.8" },
     { name = "types-pyyaml", specifier = ">=6.0.12.20260906" },
+]
+
+[[package]]
+name = "agentpay-guard-mcp"
+version = "0.1.0"
+source = { editable = "packages/agentpay-guard-mcp" }
+dependencies = [
+    { name = "httpx" },
+    { name = "mcp" },
+    { name = "pydantic-settings" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "httpx", specifier = ">=0.28" },
+    { name = "mcp", specifier = ">=2.3" },
+    { name = "pydantic-settings", specifier = ">=2.6" },
 ]
 
 [[package]]

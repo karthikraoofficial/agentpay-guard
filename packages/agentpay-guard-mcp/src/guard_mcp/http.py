@@ -3,7 +3,7 @@ the timeout, all from McpSettings."""
 
 import httpx
 
-from core.settings import McpSettings
+from guard_mcp.settings import McpSettings
 
 
 def api_client(

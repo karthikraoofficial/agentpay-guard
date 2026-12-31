@@ -3,14 +3,14 @@ that can resolve consent would let a prompt-injected Agent approve its own step_
 
 import httpx
 import pytest
-from pydantic import SecretStr, ValidationError
-
-from core.domain.parties import ALL_SCOPES, ApiKeyScope
-from core.settings import McpSettings
 from guard_mcp.__main__ import serve
 from guard_mcp.guard import KeyRefused
 from guard_mcp.http import api_client
 from guard_mcp.server import start
+from guard_mcp.settings import McpSettings
+from pydantic import SecretStr, ValidationError
+
+from core.domain.parties import ALL_SCOPES, ApiKeyScope
 from tests.api.conftest import Api
 from tests.mcp.conftest import connect, http_to, key_of, mcp_settings
 

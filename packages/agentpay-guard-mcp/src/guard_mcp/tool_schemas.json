@@ -1,0 +1,360 @@
+{
+  "check_intent": {
+    "$defs": {
+      "LineItem": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Description",
+            "type": "string"
+          },
+          "quantity": {
+            "minimum": 1,
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "unit_amount": {
+            "$ref": "#/$defs/Money"
+          }
+        },
+        "required": [
+          "description",
+          "quantity",
+          "unit_amount"
+        ],
+        "title": "LineItem",
+        "type": "object"
+      },
+      "Merchant": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "mcc": {
+            "pattern": "^\\d{4}$",
+            "title": "Mcc",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "mcc"
+        ],
+        "title": "Merchant",
+        "type": "object"
+      },
+      "Money": {
+        "additionalProperties": false,
+        "description": "An amount in minor units (paise, cents). Floats are rejected, not rounded.",
+        "properties": {
+          "currency": {
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency",
+            "type": "string"
+          },
+          "minor": {
+            "description": "Amount in minor units, e.g. 12_500 = INR 125.00",
+            "minimum": 0,
+            "title": "Minor",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "minor",
+          "currency"
+        ],
+        "title": "Money",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "description": "An Intent check request (POST /v1/intents): the content, and whose payment it is for.\nShared by the API and the MCP server's `check_intent` tool, so the two can't drift.",
+    "properties": {
+      "agent_id": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Agent Id"
+      },
+      "line_items": {
+        "items": {
+          "$ref": "#/$defs/LineItem"
+        },
+        "minItems": 1,
+        "title": "Line Items",
+        "type": "array"
+      },
+      "mandate_id": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Mandate Id"
+      },
+      "merchant": {
+        "$ref": "#/$defs/Merchant"
+      },
+      "payer_instruction": {
+        "maxLength": 1000,
+        "minLength": 1,
+        "title": "Payer Instruction",
+        "type": "string"
+      },
+      "payer_ref": {
+        "anyOf": [
+          {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Payer Ref"
+      },
+      "quoted_total": {
+        "$ref": "#/$defs/Money"
+      }
+    },
+    "required": [
+      "payer_instruction",
+      "merchant",
+      "line_items",
+      "quoted_total"
+    ],
+    "title": "IntentCreate",
+    "type": "object"
+  },
+  "create_payment": {
+    "additionalProperties": false,
+    "description": "The body of POST /v1/payments, and the MCP server's `create_payment` input: only\nthe Decision. The amount and the instrument come from it and its Mandate.",
+    "properties": {
+      "decision_id": {
+        "title": "Decision Id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "decision_id"
+    ],
+    "title": "PaymentCreate",
+    "type": "object"
+  },
+  "request_decision": {
+    "$defs": {
+      "LineItem": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Description",
+            "type": "string"
+          },
+          "quantity": {
+            "minimum": 1,
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "unit_amount": {
+            "$ref": "#/$defs/Money"
+          }
+        },
+        "required": [
+          "description",
+          "quantity",
+          "unit_amount"
+        ],
+        "title": "LineItem",
+        "type": "object"
+      },
+      "Merchant": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "mcc": {
+            "pattern": "^\\d{4}$",
+            "title": "Mcc",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "mcc"
+        ],
+        "title": "Merchant",
+        "type": "object"
+      },
+      "Money": {
+        "additionalProperties": false,
+        "description": "An amount in minor units (paise, cents). Floats are rejected, not rounded.",
+        "properties": {
+          "currency": {
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency",
+            "type": "string"
+          },
+          "minor": {
+            "description": "Amount in minor units, e.g. 12_500 = INR 125.00",
+            "minimum": 0,
+            "title": "Minor",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "minor",
+          "currency"
+        ],
+        "title": "Money",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "description": "The wire form of AgentPaymentRequest (POST /v1/decisions): the same fields, except\nthat `agent_id` may be left out by a key bound to one Agent (#375). The API fills it in\nand the engine, the Audit record and replay only ever see the full AgentPaymentRequest.",
+    "properties": {
+      "agent_id": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Agent Id"
+      },
+      "agent_reasoning": {
+        "anyOf": [
+          {
+            "maxLength": 1000,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Agent Reasoning"
+      },
+      "amount": {
+        "$ref": "#/$defs/Money"
+      },
+      "intent_id": {
+        "anyOf": [
+          {
+            "maxLength": 64,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Intent Id"
+      },
+      "line_items": {
+        "anyOf": [
+          {
+            "items": {
+              "$ref": "#/$defs/LineItem"
+            },
+            "type": "array"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Line Items"
+      },
+      "mandate_id": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Mandate Id"
+      },
+      "merchant": {
+        "$ref": "#/$defs/Merchant"
+      },
+      "payer_ref": {
+        "anyOf": [
+          {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Payer Ref"
+      },
+      "quote_id": {
+        "anyOf": [
+          {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Quote Id"
+      }
+    },
+    "required": [
+      "amount",
+      "merchant"
+    ],
+    "title": "DecisionCreate",
+    "type": "object"
+  }
+}

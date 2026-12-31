@@ -6,10 +6,10 @@ from typing import Any
 
 import httpx
 import pytest
-
-from core.domain.decisions import DecisionCreate
 from guard_mcp.http import api_client
 from guard_mcp.server import build_server
+
+from core.domain.decisions import DecisionCreate
 from tests.api.conftest import Api
 from tests.api.test_decisions import Pay
 from tests.mcp.conftest import connect, key_of, mcp_settings, payload, text
@@ -191,9 +191,8 @@ async def test_an_unreachable_api_is_a_tool_error(agent: Agent) -> None:
             return httpx.Response(200, json={"tenant_id": "t", "scopes": ["decide"]})
         raise httpx.ReadTimeout("timed out", request=request)
 
-    from mcp import Client
-
     from guard_mcp.server import start
+    from mcp import Client
 
     transport = httpx.MockTransport(flaky)
     async with api_client(mcp_settings(agent.key), transport=transport) as http:

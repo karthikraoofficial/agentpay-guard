@@ -1,4 +1,4 @@
-"""Run the MCP server over stdio: `uv run python -m guard_mcp`.
+"""Run the MCP server over stdio: `agentpay-guard-mcp`, or `python -m guard_mcp`.
 
 An MCP host launches it as a local process. stdout carries the protocol, so every log
 line goes to stderr. Exits 1, before serving anything, if its key isn't decide-only.
@@ -11,10 +11,10 @@ import anyio
 import httpx
 from mcp.server.stdio import stdio_server
 
-from core.settings import McpSettings
 from guard_mcp.guard import KeyRefused
 from guard_mcp.http import api_client
 from guard_mcp.server import start
+from guard_mcp.settings import McpSettings
 
 
 async def serve(settings: McpSettings, transport: httpx.AsyncBaseTransport | None = None) -> int:

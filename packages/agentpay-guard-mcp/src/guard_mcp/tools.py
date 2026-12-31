@@ -5,16 +5,18 @@ never approve one. tests/architecture/test_mcp_scopes.py resolves every tool her
 its route in the API and fails if it does.
 """
 
+import copy
+import json
 from dataclasses import dataclass
+from functools import cache
+from importlib.resources import files
 from typing import Any, Literal
 
-from pydantic import BaseModel
-
-from core.domain.decisions import DecisionCreate
-from core.domain.intents import IntentCreate
-from core.domain.payments import PaymentCreate
-
 IDEMPOTENCY_KEY = "idempotency_key"
+# Each write tool's request body schema, generated from the API's own request models by
+# `python -m api.mcp_schemas --write` and committed, so this package needs nothing from the
+# server to install (#378). A test fails when it is stale.
+SCHEMAS_FILE = "tool_schemas.json"
 
 _IDEMPOTENCY_KEY_SCHEMA = {
     "type": "string",
@@ -35,21 +37,17 @@ class Tool:
     method: Literal["GET", "POST"]
     # The API route's path, exactly as FastAPI declares it, e.g. /v1/decisions/{decision_id}.
     path: str
-    # The API's request body model, for a write. A write also needs an idempotency key.
-    body: type[BaseModel] | None = None
+    # A write sends a body, the API's request model, and needs an idempotency key.
+    writes: bool = False
     path_params: tuple[str, ...] = ()
-
-    @property
-    def writes(self) -> bool:
-        return self.body is not None
 
     def input_schema(self) -> dict[str, Any]:
         """The API's request model, so the two can't drift, plus `idempotency_key` on a
         write and the path parameters on a read. Never a Tenant id: the key names it."""
-        if self.body is not None:
-            schema = self.body.model_json_schema()
+        if self.writes:
+            schema = copy.deepcopy(body_schemas()[self.name])
             if IDEMPOTENCY_KEY in schema["properties"]:
-                raise ValueError(f"{self.body.__name__} already has an {IDEMPOTENCY_KEY}")
+                raise ValueError(f"{self.name}'s body already has an {IDEMPOTENCY_KEY}")
             schema["properties"][IDEMPOTENCY_KEY] = _IDEMPOTENCY_KEY_SCHEMA
             schema["required"] = [*schema.get("required", []), IDEMPOTENCY_KEY]
             return schema
@@ -82,7 +80,7 @@ TOOLS: tuple[Tool, ...] = (
         ),
         method="POST",
         path="/v1/decisions",
-        body=DecisionCreate,
+        writes=True,
     ),
     Tool(
         name="check_intent",
@@ -97,7 +95,7 @@ TOOLS: tuple[Tool, ...] = (
         ),
         method="POST",
         path="/v1/intents",
-        body=IntentCreate,
+        writes=True,
     ),
     Tool(
         name="get_decision",
@@ -136,7 +134,7 @@ TOOLS: tuple[Tool, ...] = (
         ),
         method="POST",
         path="/v1/payments",
-        body=PaymentCreate,
+        writes=True,
     ),
     Tool(
         name="get_payment",
@@ -150,3 +148,12 @@ TOOLS: tuple[Tool, ...] = (
         path_params=("payment_id",),
     ),
 )
+
+
+@cache
+def body_schemas() -> dict[str, dict[str, Any]]:
+    """The committed body schema of each write tool, by tool name."""
+    loaded: dict[str, dict[str, Any]] = json.loads(
+        files("guard_mcp").joinpath(SCHEMAS_FILE).read_text(encoding="utf-8")
+    )
+    return loaded
